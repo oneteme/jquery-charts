@@ -128,12 +128,37 @@ export interface TimelineOrganizerConfig<T = any> {
   fullscreen?: boolean;
 }
 
+/** Export CSV des items affichés (après légende et recherche), déclenché depuis le menu de l'Organizer. */
+export interface TimelineExportConfig<T = any> {
+  enabled?: boolean;
+  /** Nom du fichier. Par défaut : `'timeline.csv'`. */
+  filename?: string;
+  /** Colonnes calculées depuis la ligne source. Par défaut : id, libellé, début, fin, groupe, type. */
+  columns?: TimelineExportColumn<T>[];
+}
+
+export interface TimelineExportColumn<T = any> {
+  header: string;
+  value: (row: T) => unknown;
+}
+
+/** Mémorise dans le localStorage les types masqués et le regroupement (menu « Préférences » de l'Organizer). */
+export interface TimelinePreferencesConfig {
+  enabled?: boolean;
+  /** Identifiant stable de cette timeline (clé localStorage). */
+  id: string;
+}
+
 /** Configuration d'une timeline. */
 export interface TimelineProvider<T = any> {
   item: TimelineItemProvider<T>;
   search?: TimelineSearchConfig<T>;
   legend?: TimelineLegendConfig<T>;
   organizer?: TimelineOrganizerConfig<T>;
+  /** Ajoute « Exporter » au menu ; le bouton Organizer est affiché même sans `organizer.enabled`. */
+  export?: TimelineExportConfig<T>;
+  /** Ajoute « Préférences » au menu ; le bouton Organizer est affiché même sans `organizer.enabled`. */
+  preferences?: TimelinePreferencesConfig;
   windowing?: TimelineWindowingConfig;
   /** Groupes (lanes) ; hiérarchie via `parent`. */
   groups?: TimelineGroupDef[];

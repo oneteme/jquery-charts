@@ -23,6 +23,17 @@ export interface JqtlI18n {
   emptyState: string;
   /** Message quand la recherche ou la légende ne laisse aucun item. */
   noResults: string;
+  /** Message après l'enregistrement des préférences. */
+  preferencesSaved: string;
+  /** Message après la réinitialisation des préférences. */
+  preferencesCleared: string;
+  /** En-têtes des colonnes de l'export CSV par défaut. */
+  exportId: string;
+  exportLabel: string;
+  exportStart: string;
+  exportEnd: string;
+  exportGroup: string;
+  exportType: string;
 }
 
 export const JQTL_I18N_DEFAULTS: JqtlI18n = {
@@ -31,6 +42,14 @@ export const JQTL_I18N_DEFAULTS: JqtlI18n = {
   legendLabel: 'Types',
   emptyState: 'Aucune donnée',
   noResults: 'Aucun résultat',
+  preferencesSaved: 'Vue enregistrée. Vous pouvez la réinitialiser via Préférences → Réinitialiser.',
+  preferencesCleared: 'Vue réinitialisée.',
+  exportId: 'Id',
+  exportLabel: 'Libellé',
+  exportStart: 'Début',
+  exportEnd: 'Fin',
+  exportGroup: 'Groupe',
+  exportType: 'Type',
 };
 
 export const JQTL_I18N = new InjectionToken<Partial<JqtlI18n>>('JQTL_I18N');

@@ -19,11 +19,14 @@ import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '.
 import { buildLegendChips, filterItemsByLegend, TimelineLegendChip } from '../../service/timeline-legend';
 import { TimelineOrganizerButtonComponent } from '../organizer-button/organizer-button.component';
 import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token';
+import { buildTimelineCsv, downloadCsv } from '../../service/timeline-export';
+import { TimelinePreferencesManager } from '../../service/timeline-preferences';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
 };
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
+const STATUS_MESSAGE_MS = 4000;
 
 @Component({
   selector: 'jquery-timeline',
@@ -62,6 +65,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   /** Configuration et état du bouton Organizer (recalculés à chaque changement, pas à chaque détection). */
   organizerConfig: OrganizerConfig = {};
   organizerState: OrganizerState = {};
+  /** Message transitoire (enregistrement / réinitialisation des préférences). */
+  statusMessage: string | null = null;
 
   private timeline?: Timeline;
   private readonly items = new DataSet<DataItem>();
@@ -72,6 +77,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private lastInitialHidden: string | undefined;
   private groupByKey: string | null = null;
   private lastDefaultGroupBy: string | undefined;
+  private preferences: TimelinePreferencesManager | null = null;
+  private preferencesId?: string;
+  private hasSavedPreferences = false;
+  private statusTimer?: ReturnType<typeof setTimeout>;
   private allItems: DataItem[] = [];
   /** Items après légende et recherche : base du windowing. */
   private searchedItems: DataItem[] = [];
@@ -95,7 +104,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   get showSearchBar(): boolean { return this.config?.search?.enabled === true; }
   get showLegend(): boolean { return this.config?.legend?.enabled === true && this.legendChips.length > 0; }
-  get showOrganizer(): boolean { return this.config?.organizer?.enabled === true; }
+  get showExport(): boolean { return this.config?.export?.enabled === true; }
+  get showPreferences(): boolean { return this.config?.preferences?.enabled === true && !!this.config.preferences.id; }
+  get showOrganizer(): boolean { return this.config?.organizer?.enabled === true || this.showExport || this.showPreferences; }
   get showToolbar(): boolean { return this.showSearchBar || this.showLegend || this.showOrganizer; }
   get showLegendCounts(): boolean { return this.config?.legend?.showCounts === true; }
   get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
@@ -115,6 +126,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.applyInitialQuery();
     this.applyInitialHidden();
     this.applyInitialGroupBy();
+    this.syncPreferences();
     this.syncData();
     this.syncGroups();
     this.refreshOrganizer();
@@ -138,6 +150,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
         this.applyInitialQuery();
         this.applyInitialHidden();
         this.applyInitialGroupBy();
+        this.syncPreferences();
         this.timeline!.setOptions(this.buildOptions());
         this.syncCustomTimes();
       }
@@ -150,6 +163,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   ngOnDestroy(): void {
     clearTimeout(this.searchTimer);
+    clearTimeout(this.statusTimer);
     this.resizeObserver?.disconnect();
     this.timeline?.destroy();
     this.timeline = undefined;
@@ -247,19 +261,26 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   }
 
   private refreshOrganizer(): void {
-    const organizer = this.config?.organizer;
-    if (organizer?.enabled !== true) return;
-    const fullscreen = organizer.fullscreen !== false && FullscreenManager.isSupported(this.el.nativeElement);
+    if (!this.showOrganizer) return;
+    const organizer = this.config.organizer;
+    const menus = organizer?.enabled === true;
+    const fullscreen = menus && organizer.fullscreen !== false && FullscreenManager.isSupported(this.el.nativeElement);
     this.organizerConfig = {
-      fields: this.legendChips.length ? this.legendChips.map(c => ({ id: c.key, label: c.label, state: 'ready' as const })) : undefined,
-      groups: organizer.groupBy?.length ? organizer.groupBy.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
-      buttonLabel: organizer.buttonLabel,
-      buttonIcon: organizer.buttonIcon,
-      showButtonIcon: organizer.showButtonIcon,
+      fields: menus && this.legendChips.length ? this.legendChips.map(c => ({ id: c.key, label: c.label, state: 'ready' as const })) : undefined,
+      groups: menus && organizer.groupBy?.length ? organizer.groupBy.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
+      buttonLabel: organizer?.buttonLabel,
+      buttonIcon: organizer?.buttonIcon,
+      showButtonIcon: organizer?.showButtonIcon,
       showActions: fullscreen,
       actions: { showCopy: false, showFullscreen: true },
       onToggleFullscreen: fullscreen ? () => this.toggleFullscreen() : undefined,
       isFullscreen: this.isFullscreen,
+      showExport: this.showExport,
+      onExport: () => this.exportCsv(),
+      showPreferences: this.showPreferences,
+      hasSavedPreferences: this.hasSavedPreferences,
+      onPreferencesSave: () => this.savePreferences(),
+      onPreferencesClear: () => this.clearPreferences(),
     };
     this.organizerState = {
       visibleFields: this.legendChips.filter(c => c.active).map(c => c.key),
@@ -267,19 +288,89 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     };
   }
 
+  /** Exporte en CSV les items affichés (après légende et recherche, y compris hors de la plage visible). */
+  exportCsv(): void {
+    const config = this.config?.export;
+    if (config?.enabled !== true) return;
+    const groupLabels = new Map<TimelineId, string>();
+    for (const group of this.groups.get()) groupLabels.set(group.id, String(group.content ?? group.id));
+    const csv = buildTimelineCsv({
+      items: this.searchedItems,
+      rows: this.rows,
+      types: this.types,
+      groupLabels,
+      columns: config.columns,
+      headers: {
+        id: this.i18n.exportId, label: this.i18n.exportLabel, start: this.i18n.exportStart,
+        end: this.i18n.exportEnd, group: this.i18n.exportGroup, type: this.i18n.exportType,
+      },
+    });
+    downloadCsv(csv, config.filename ?? 'timeline.csv');
+  }
+
+  /** Mémorise les types masqués et le regroupement courants. */
+  savePreferences(): void {
+    if (!this.preferences) return;
+    this.preferences.save({ hiddenTypes: [...this.hiddenTypes], groupBy: this.groupByKey });
+    this.hasSavedPreferences = true;
+    this.refreshOrganizer();
+    this.showStatus(this.i18n.preferencesSaved);
+  }
+
+  /** Efface la vue mémorisée et revient à `initialHidden` / `defaultGroupBy`. */
+  clearPreferences(): void {
+    if (!this.preferences) return;
+    this.preferences.clear();
+    this.hasSavedPreferences = false;
+    this.applyInitialHidden(true);
+    this.applyInitialGroupBy(true);
+    this.refreshAndRender();
+    this.legendChange.emit([...this.hiddenTypes]);
+    this.groupByChange.emit(this.groupByKey);
+    this.showStatus(this.i18n.preferencesCleared);
+  }
+
+  private showStatus(message: string): void {
+    clearTimeout(this.statusTimer);
+    this.statusMessage = message;
+    this.cdr.markForCheck();
+    this.statusTimer = setTimeout(() => {
+      this.statusMessage = null;
+      this.cdr.markForCheck();
+    }, STATUS_MESSAGE_MS);
+  }
+
+  /** Le gestionnaire suit `preferences.id` ; une vue sauvegardée prime sur `initialHidden` / `defaultGroupBy` au premier chargement. */
+  private syncPreferences(): void {
+    const id = this.showPreferences ? this.config.preferences!.id : undefined;
+    if (id === undefined) {
+      this.preferences = null;
+      this.hasSavedPreferences = false;
+      return;
+    }
+    if (this.preferences && this.preferencesId === id) return;
+    this.preferencesId = id;
+    this.preferences = new TimelinePreferencesManager(id);
+    const saved = this.preferences.load();
+    this.hasSavedPreferences = saved !== null;
+    if (!saved) return;
+    this.hiddenTypes = new Set(saved.hiddenTypes);
+    this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
+  }
+
   /** `initialHidden` est appliqué au premier affichage, puis à chaque fois qu'il change. */
-  private applyInitialHidden(): void {
+  private applyInitialHidden(force = false): void {
     const initial = this.config?.legend?.initialHidden;
     const signature = initial?.join('\u0000');
-    if (signature === this.lastInitialHidden) return;
+    if (!force && signature === this.lastInitialHidden) return;
     this.lastInitialHidden = signature;
     this.hiddenTypes = new Set(initial ?? []);
   }
 
   /** `defaultGroupBy` est appliqué au premier affichage, puis à chaque fois qu'il change. */
-  private applyInitialGroupBy(): void {
+  private applyInitialGroupBy(force = false): void {
     const initial = this.config?.organizer?.defaultGroupBy;
-    if (initial === this.lastDefaultGroupBy) return;
+    if (!force && initial === this.lastDefaultGroupBy) return;
     this.lastDefaultGroupBy = initial;
     this.groupByKey = this.config?.organizer?.groupBy?.some(def => def.key === initial) ? initial! : null;
   }

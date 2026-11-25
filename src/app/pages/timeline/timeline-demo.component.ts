@@ -72,6 +72,8 @@ export class TimelineDemoComponent {
         { key: 'status', label: 'Statut', group: (t: Task) => (t.status ? String(t.status) : 'OK') },
       ],
     },
+    export: { enabled: true, filename: 'timeline-demo.csv' },
+    preferences: { enabled: true, id: 'timeline-demo' },
     customTimes: [{ id: 'release', time: min(70), title: 'Release' }],
   };
 

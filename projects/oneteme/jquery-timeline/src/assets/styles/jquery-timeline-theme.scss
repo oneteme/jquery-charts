@@ -104,6 +104,15 @@ jquery-timeline {
     text-align: center;
   }
 
+  .jqt-timeline-status {
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: tok(count-bg, #f3f4f6, jqt-row-hover-bg);
+    color: tok(text-secondary-color, #6b7280, jqt-text-secondary);
+    font-size: tok(font-size, 12px);
+  }
+
   .jqt-timeline-toolbar-right {
     flex: 0 0 auto;
     display: flex;

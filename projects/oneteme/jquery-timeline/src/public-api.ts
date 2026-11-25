@@ -10,5 +10,7 @@ export * from './lib/service/timeline-format';
 export * from './lib/service/timeline-windowing';
 export * from './lib/service/timeline-search';
 export * from './lib/service/timeline-legend';
+export * from './lib/service/timeline-export';
+export * from './lib/service/timeline-preferences';
 export * from './lib/component/organizer-button/organizer-button.component';
 export * from './lib/component/timeline/timeline.component';
