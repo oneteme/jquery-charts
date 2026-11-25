@@ -107,7 +107,7 @@ export class TimelineDemoComponent {
   }
 
   onRangeChange(): void {
-    this.visibleCount = (this.timeline as any)?.itemsData?.length ?? 0;
+    this.visibleCount = this.timeline?.getVisibleItems().length ?? 0;
   }
 
   onItemClick(e: TimelineItemEvent<Task>): void {

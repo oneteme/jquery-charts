@@ -11,6 +11,16 @@ describe('timeline-export', () => {
     expect(escapeCsv(12)).toBe('12');
   });
 
+  it("neutralise l'injection de formules sans toucher aux nombres", () => {
+    expect(escapeCsv('=SUM(A1)')).toBe("'=SUM(A1)");
+    expect(escapeCsv('+1')).toBe("'+1");
+    expect(escapeCsv('-cmd')).toBe("'-cmd");
+    expect(escapeCsv('@x')).toBe("'@x");
+    expect(escapeCsv('=1,2')).toBe('"\'=1,2"');
+    expect(escapeCsv(-5)).toBe('-5');
+    expect(escapeCsv('2024-01-01T00:00:00.000Z')).toBe('2024-01-01T00:00:00.000Z');
+  });
+
   it('exporte les colonnes par défaut (libellé sans HTML, nom de lane, type)', () => {
     const items: DataItem[] = [
       { id: 1, content: '<b>Build</b>, v2', start: new Date('2024-01-01T10:00:00Z'), end: new Date('2024-01-01T11:00:00Z'), group: 'ci' },

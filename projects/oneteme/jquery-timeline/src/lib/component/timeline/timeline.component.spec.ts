@@ -226,6 +226,40 @@ describe('TimelineComponent', () => {
     expect(localStorage.getItem('jqtl_prefs_spec')).toBeNull();
   });
 
+  it('exporte en CSV les items filtrés avec le nom des lanes et un nom de fichier .csv', async () => {
+    const created: Blob[] = [];
+    spyOn(URL, 'createObjectURL').and.callFake((blob: Blob | MediaSource) => {
+      created.push(blob as Blob);
+      return 'blob:spec';
+    });
+    spyOn(URL, 'revokeObjectURL');
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    create(
+      {
+        ...baseConfig(),
+        groups: [{ id: 'ci', content: 'Intégration' }],
+        export: { enabled: true, filename: 'rapport' },
+        search: { enabled: true, initialQuery: '=formula' },
+      },
+      [{ ...task(1), label: '=formula' }, task(2)],
+    );
+    component.exportCsv();
+
+    expect(created.length).toBe(1);
+    const text = await created[0].text();
+    const lines = text.replace('\uFEFF', '').split('\n');
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toContain("'=formula");
+    expect(lines[1]).toContain('Intégration');
+  });
+
+  it('n\'exporte rien quand l\'export n\'est pas activé', () => {
+    const spy = spyOn(URL, 'createObjectURL');
+    create(baseConfig(), [task(1)]);
+    component.exportCsv();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('libère le timer d\'état à la destruction', () => {
     create({ ...baseConfig(), preferences: { enabled: true, id: 'spec' } }, [task(1)]);
     component.savePreferences();

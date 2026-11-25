@@ -21,9 +21,14 @@ export interface TimelineCsvInput<T> {
   headers: TimelineExportHeaders;
 }
 
-/** Échappe une valeur CSV (guillemets, virgules, retours à la ligne). */
+/**
+ * Échappe une valeur CSV (guillemets, virgules, retours à la ligne).
+ * Les textes pouvant être interprétés comme une formule par un tableur (`=`, `+`, `-`, `@`, tabulation, retour chariot)
+ * sont préfixés d'une apostrophe (injection CSV). Les nombres ne sont jamais modifiés.
+ */
 export function escapeCsv(value: unknown): string {
-  const text = value == null ? '' : String(value);
+  let text = value == null ? '' : String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

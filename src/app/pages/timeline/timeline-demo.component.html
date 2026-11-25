@@ -12,7 +12,7 @@
   <div class="timeline-demo-actions">
     <button type="button" (click)="addTask()">Ajouter une tâche</button>
     <button type="button" (click)="loadMany()">Charger 2000 tâches</button>
-    <span>Items chargés dans vis : {{ visibleCount }} / {{ tasks.length }}</span>
+    <span>Items visibles dans la fenêtre : {{ visibleCount }} / {{ tasks.length }}</span>
     <span *ngIf="lastClick">Dernier clic : {{ lastClick }}</span>
   </div>
 
