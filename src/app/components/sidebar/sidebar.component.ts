@@ -72,6 +72,7 @@ interface LibItem { key: string; label: string; route: string; types: ChartTypeI
           <li [class.active]="isApiRoute()"><button type="button" class="sidebar-link" (click)="goToApi()">jquery-echarts</button></li>
           <li [class.active]="isApexchartsApiRoute()"><button type="button" class="sidebar-link" (click)="goToApexchartsApi()">jquery-apexcharts</button></li>
           <li [class.active]="isTableApiRoute()"><button type="button" class="sidebar-link" (click)="goToTableApi()">jquery-table</button></li>
+                    <li [class.active]="isTimelineApiRoute()"><button type="button" class="sidebar-link" (click)="goToTimelineApi()">jquery-timeline</button></li>
         </ul>
       </div>
 
@@ -145,6 +146,8 @@ export class SidebarComponent implements OnInit {
 
   isTimelineRoute(): boolean { return this.router.url === '/timeline'; }
 
+  isTimelineApiRoute(): boolean { return this.router.url === '/api/timeline'; }
+
   isChartsLib(key: string): boolean { return this.router.url.startsWith(`/charts/${key}`); }
 
   isExpanded(key: string): boolean { return this.expandedLibs.has(key); }
@@ -200,6 +203,11 @@ export class SidebarComponent implements OnInit {
 
   goToTimeline() {
     this.router.navigate(['/timeline']);
+    if (this.isMenuOpen) this.toggleMenu();
+  }
+
+  goToTimelineApi() {
+    this.router.navigate(['/api/timeline']);
     if (this.isMenuOpen) this.toggleMenu();
   }
 

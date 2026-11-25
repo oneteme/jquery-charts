@@ -38,6 +38,7 @@ const routes: Routes = [
   { path: 'organizer', component: OrganizerDocumentationComponent },
   { path: 'api/organizer', component: OrganizerApiComponent },
   { path: 'timeline', loadComponent: () => import('./pages/timeline/timeline-demo.component').then(m => m.TimelineDemoComponent) },
+  { path: 'api/timeline', loadComponent: () => import('./pages/timeline/api/timeline-api.component').then(m => m.TimelineApiComponent) },
   { path: 'api/core', component: CoreApiComponent },
   { path: 'api/apexcharts', component: ApexChartsApiComponent },
   { path: 'api/table', component: TableApiComponent },

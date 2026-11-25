@@ -1,5 +1,6 @@
 import { NgIf } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { field } from '@oneteme/jquery-core';
 import { TimelineComponent, TimelineInstance, TimelineItemEvent, TimelineProvider, formatTimelineRange, httpStatusClass } from '@oneteme/jquery-timeline';
 
@@ -20,7 +21,7 @@ const KIND_LABELS: Record<string, string> = { build: 'Build', test: 'Tests', dep
 @Component({
   selector: 'app-timeline-demo',
   standalone: true,
-  imports: [NgIf, TimelineComponent],
+  imports: [NgIf, RouterLink, TimelineComponent],
   templateUrl: './timeline-demo.component.html',
   styleUrls: ['./timeline-demo.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

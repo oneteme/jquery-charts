@@ -1,0 +1,78 @@
+<div class="api-page">
+  <header class="api-hero">
+    <div>
+      <a class="back-link" routerLink="/timeline">← Retour à la démonstration Timeline</a>
+      <p class="eyebrow">jquery-timeline / référence et intégration</p>
+      <h1>API du wrapper Timeline</h1>
+      <p class="intro">
+        <code>&lt;jquery-timeline&gt;</code> encapsule <code>vis-timeline</code> avec une configuration orientée données :
+        mapping déclaratif, groupes hiérarchiques, recherche, légende, Organizer, export CSV, préférences et thème par défaut.
+      </p>
+    </div>
+    <a class="official-link" href="https://visjs.github.io/vis-timeline/docs/timeline/" target="_blank" rel="noopener">
+      Documentation vis-timeline ↗
+    </a>
+  </header>
+
+  <section class="reference-section" aria-labelledby="timeline-install-title">
+    <div class="section-heading">
+      <p class="section-kicker">01 · Installation</p>
+      <h2 id="timeline-install-title">Dépendances et styles</h2>
+      <p>
+        <code>vis-timeline</code> (^7.7.3 ou ^8) et <code>vis-data</code> sont des peerDependencies : avec vis-timeline 8,
+        installez aussi ses propres peers (<code>vis-util</code>, <code>moment</code>, <code>xss</code>, <code>@egjs/hammerjs</code>...).
+      </p>
+    </div>
+    <div class="section-example">
+      <pre><code>{{ installation }}</code></pre>
+    </div>
+  </section>
+
+  <section class="reference-section" aria-labelledby="timeline-api-reference-title">
+    <div class="section-heading">
+      <p class="section-kicker">02 · Référence</p>
+      <h2 id="timeline-api-reference-title">Inputs, configuration, événements et thème</h2>
+    </div>
+
+    <article *ngFor="let section of sections" class="reference-block" [id]="section.id">
+      <div class="section-heading section-heading--small">
+        <p class="section-kicker">API</p>
+        <h3>{{ section.title }}</h3>
+        <p>{{ section.description }}</p>
+      </div>
+      <div class="api-table-wrap">
+        <table class="api-table">
+          <colgroup>
+            <col class="api-column api-column--property">
+            <col class="api-column api-column--type">
+            <col class="api-column api-column--source">
+            <col class="api-column api-column--description">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Propriété</th>
+              <th>Type</th>
+              <th>Source</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let entry of section.entries">
+              <td><code>{{ entry.name }}</code></td>
+              <td><code>{{ entry.type }}</code></td>
+              <td><span class="source-badge" [attr.data-source]="entry.source">{{ entry.source }}</span></td>
+              <td>{{ entry.description }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="section-example">
+        <div class="section-example-heading">
+          <span>Exemple de la section</span>
+          <small>Snippet aligné sur les exports publics</small>
+        </div>
+        <pre><code>{{ section.example }}</code></pre>
+      </div>
+    </article>
+  </section>
+</div>
