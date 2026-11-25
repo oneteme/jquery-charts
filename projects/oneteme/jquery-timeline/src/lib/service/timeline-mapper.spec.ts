@@ -29,4 +29,29 @@ describe('mapTimelineItems', () => {
     expect(items.map(i => i.id)).toEqual([0, 1]);
     expect(mapTimelineItems(provider, null).items).toEqual([]);
   });
+
+  describe('inProgress', () => {
+    it('termine les items sans fin à maintenant et ajoute la classe', () => {
+      const { items } = mapTimelineItems(provider, rows, { inProgress: { enabled: true }, now: 5000 });
+      expect(items[0].end).toBe(2000);
+      expect(items[0].className).toBeUndefined();
+      expect(items[1].end).toBe(5000);
+      expect(items[1].className).toBe('in-progress');
+    });
+
+    it('accepte une fin fixe, une classe personnalisée et conserve la classe existante', () => {
+      const { items } = mapTimelineItems(
+        { ...provider, className: () => 'base' },
+        rows,
+        { inProgress: { enabled: true, end: 9999, className: 'running' } },
+      );
+      expect(items[1].end).toBe(9999);
+      expect(items[1].className).toBe('base running');
+    });
+
+    it('ignore les points et les boxes', () => {
+      const { items } = mapTimelineItems({ ...provider, type: () => 'point' }, rows, { inProgress: { enabled: true } });
+      expect('end' in items[1]).toBeFalse();
+    });
+  });
 });

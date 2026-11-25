@@ -23,7 +23,6 @@ import { CoreApiComponent } from './pages/core-api/core-api.component';
 import { ApexChartsApiComponent } from './pages/apexcharts/api/apexcharts-api.component';
 import { TableApiComponent } from './pages/table/api/table-api.component';
 import { NotFoundComponent } from './pages/not-found/not-found.component';
-import { TimelineDemoComponent } from './pages/timeline/timeline-demo.component';
 
 const routes: Routes = [
   { path: '', component: HomeComponent, pathMatch: 'full' },
@@ -38,7 +37,7 @@ const routes: Routes = [
   { path: 'api/highcharts', component: HighchartsApiComponent },
   { path: 'organizer', component: OrganizerDocumentationComponent },
   { path: 'api/organizer', component: OrganizerApiComponent },
-  { path: 'timeline', component: TimelineDemoComponent },
+  { path: 'timeline', loadComponent: () => import('./pages/timeline/timeline-demo.component').then(m => m.TimelineDemoComponent) },
   { path: 'api/core', component: CoreApiComponent },
   { path: 'api/apexcharts', component: ApexChartsApiComponent },
   { path: 'api/table', component: TableApiComponent },

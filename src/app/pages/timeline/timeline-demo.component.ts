@@ -1,7 +1,7 @@
 import { NgIf } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { field } from '@oneteme/jquery-core';
-import { TimelineComponent, TimelineItemEvent, TimelineProvider } from '@oneteme/jquery-timeline';
+import { TimelineComponent, TimelineItemEvent, TimelineProvider, formatTimelineRange } from '@oneteme/jquery-timeline';
 
 interface Task {
   id: number;
@@ -32,19 +32,22 @@ export class TimelineDemoComponent {
   ];
 
   config: TimelineProvider<Task> = {
-    height: '320px',
+    height: '360px',
     item: {
       id: field('id'),
       start: field('start'),
       end: field('end'),
       content: field('label'),
       group: field('lane'),
-      title: (t: Task) => `${t.label} (${t.lane})`,
+      title: (t: Task) => `${t.label}<br>${formatTimelineRange(t.start, t.end)}`,
     },
     groups: [
-      { id: 'ci', content: 'CI' },
-      { id: 'ops', content: 'Ops' },
+      { id: 'pipeline', content: 'Pipeline' },
+      { id: 'ci', content: 'CI', parent: 'pipeline' },
+      { id: 'ops', content: 'Ops', parent: 'pipeline' },
     ],
+    inProgress: { enabled: true },
+    customTimes: [{ id: 'release', time: min(70), title: 'Release' }],
   };
 
   lastClick = '';

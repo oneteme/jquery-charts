@@ -9,6 +9,7 @@ import {
   TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
+import { buildTimelineGroups } from '../../service/timeline-groups';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
@@ -40,6 +41,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private rows = new Map<TimelineId, T>();
   private hasGroups = false;
   private fitted = false;
+  private customTimeIds: TimelineId[] = [];
   private resizeObserver?: ResizeObserver;
 
   constructor(private readonly zone: NgZone) {}
@@ -50,6 +52,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.zone.runOutsideAngular(() => {
       this.timeline = new Timeline(this.host.nativeElement, this.items, this.buildOptions());
       if (this.hasGroups) this.timeline.setGroups(this.groups);
+      this.syncCustomTimes();
       this.bindEvents(this.timeline);
       this.observeResize();
     });
@@ -64,6 +67,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
         this.syncGroups();
         this.timeline!.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
         this.timeline!.setOptions(this.buildOptions());
+        this.syncCustomTimes();
       }
       if (changes['config'] || changes['data']) {
         this.syncData();
@@ -86,15 +90,30 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
   private syncData(): void {
-    const mapped = mapTimelineItems(this.config.item, this.data);
+    const mapped = mapTimelineItems(this.config.item, this.data, { inProgress: this.config.inProgress });
     this.rows = mapped.rows;
     this.syncDataSet(this.items, mapped.items);
   }
 
   private syncGroups(): void {
-    const groups = this.config.groups ?? [];
+    const groups = buildTimelineGroups(this.config.groups);
     this.hasGroups = groups.length > 0;
     this.syncDataSet(this.groups, groups);
+  }
+
+  private syncCustomTimes(): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const next = this.config.customTimes ?? [];
+    const nextIds = new Set(next.map(c => c.id));
+    for (const id of this.customTimeIds.filter(id => !nextIds.has(id))) timeline.removeCustomTime(id);
+    const known = new Set(this.customTimeIds);
+    for (const { id, time, title } of next) {
+      if (known.has(id)) timeline.setCustomTime(time, id);
+      else timeline.addCustomTime(time, id);
+      if (title !== undefined) timeline.setCustomTimeTitle(title, id);
+    }
+    this.customTimeIds = next.map(c => c.id);
   }
 
   private syncDataSet<D extends { id?: TimelineId }>(set: DataSet<any, any>, next: D[]): void {

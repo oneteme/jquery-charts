@@ -21,12 +21,42 @@ export interface TimelineItemProvider<T = any> {
   style?: DataProvider<string | undefined>;
 }
 
+/** Groupe (lane) déclaré à plat ; `parent` permet de construire une hiérarchie sans gérer `nestedGroups` à la main. */
+export interface TimelineGroupDef extends Omit<DataGroup, 'id'> {
+  id: TimelineId;
+  /** Identifiant du groupe parent. Un parent inconnu est ignoré (le groupe devient racine). */
+  parent?: TimelineId;
+  /** Niveau d'indentation. Calculé depuis `parent` si absent. */
+  treeLevel?: number;
+}
+
+/** Items sans fin (`end` nul) : affichés comme des plages qui courent jusqu'à `end`. */
+export interface TimelineInProgressConfig {
+  enabled: boolean;
+  /** Fin appliquée aux items en cours. Par défaut : `'now'` (instant de la synchronisation des données). */
+  end?: TimelineDate | 'now';
+  /** Classe CSS ajoutée aux items en cours. Par défaut : `in-progress`. */
+  className?: string;
+}
+
+/** Barre verticale posée sur la timeline (`addCustomTime`). */
+export interface TimelineCustomTime {
+  id: TimelineId;
+  time: TimelineDate;
+  title?: string;
+}
+
 /** Configuration d'une timeline. */
 export interface TimelineProvider<T = any> {
   item: TimelineItemProvider<T>;
-  /** Groupes (lanes) vis-timeline. */
-  groups?: DataGroup[];
-  /** Options vis-timeline, fusionnées sur les valeurs par défaut de la lib. */
+  /** Groupes (lanes) ; hiérarchie via `parent`. */
+  groups?: TimelineGroupDef[];
+  inProgress?: TimelineInProgressConfig;
+  customTimes?: TimelineCustomTime[];
+  /**
+   * Options vis-timeline, fusionnées sur les valeurs par défaut de la lib
+   * (ex. `cluster`, `xss`, `zoomMin`, ...).
+   */
   options?: TimelineOptions;
   /** Hauteur CSS du composant (ex. `'400px'`). Par défaut : hauteur de son contenu. */
   height?: string;
