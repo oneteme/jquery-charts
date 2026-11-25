@@ -20,6 +20,9 @@
       ],
       "@oneteme/jquery-organizer": [
         "dist/oneteme/jquery-organizer"
+      ],
+      "@oneteme/jquery-timeline": [
+        "dist/oneteme/jquery-timeline"
       ]
     },
     "baseUrl": "./",

@@ -20,6 +20,9 @@ on:
       organizer:
         type: boolean
         description: publish jquery-organizer library
+      timeline:
+        type: boolean
+        description: publish jquery-timeline library
 
 env:
   NODE_VERSION: 20
@@ -188,6 +191,14 @@ jobs:
       uses: oneteme/automation-scripts/.github/actions/npm-deploy-project@main
       with:
         project: 'jquery-organizer'
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+    - name: Deploy jquery-timeline
+      if: ${{ inputs.timeline }}
+      uses: oneteme/automation-scripts/.github/actions/npm-deploy-project@main
+      with:
+        project: 'jquery-timeline'
       env:
         NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

@@ -35,17 +35,21 @@
     "cb4": "ng build \"@oneteme/jquery-core\" && ng build \"@oneteme/jquery-organizer\" && ng build \"@oneteme/jquery-echarts\"",
     "b5": "ng build @oneteme/jquery-organizer",
     "cb5": "ng build \"@oneteme/jquery-core\" && ng build \"@oneteme/jquery-organizer\"",
-    "build": "ng build \"@oneteme/jquery-core\" && ng build \"@oneteme/jquery-apexcharts\" && ng build \"@oneteme/jquery-highcharts\" && ng build \"@oneteme/jquery-organizer\" && ng build \"@oneteme/jquery-table\" && ng build \"@oneteme/jquery-echarts\"",
+    "b6": "ng build @oneteme/jquery-timeline",
+    "cb6": "ng build \"@oneteme/jquery-core\" && ng build \"@oneteme/jquery-organizer\" && ng build \"@oneteme/jquery-timeline\"",
+    "build": "ng build \"@oneteme/jquery-core\" && ng build \"@oneteme/jquery-apexcharts\" && ng build \"@oneteme/jquery-highcharts\" && ng build \"@oneteme/jquery-organizer\" && ng build \"@oneteme/jquery-table\" && ng build \"@oneteme/jquery-echarts\" && ng build \"@oneteme/jquery-timeline\"",
     "watch-core": "ng build \"@oneteme/jquery-core\" --watch --configuration development",
     "watch-b1": "ng build \"@oneteme/jquery-highcharts\" --watch --configuration development",
     "watch-b2": "ng build \"@oneteme/jquery-apexcharts\" --watch --configuration development",
     "watch-b3": "ng build \"@oneteme/jquery-table\" --watch --configuration development",
     "watch-b4": "ng build \"@oneteme/jquery-echarts\" --watch --configuration development",
     "watch-b5": "ng build \"@oneteme/jquery-organizer\" --watch --configuration development",
+    "watch-b6": "ng build \"@oneteme/jquery-timeline\" --watch --configuration development",
     "dev1": "concurrently \"npm run watch-core\" \"wait-on dist/oneteme/jquery-core && npm run watch-b1\" \"wait-on dist/oneteme/jquery-highcharts && npm run start\"",
     "dev2": "concurrently \"npm run watch-core\" \"wait-on dist/oneteme/jquery-core && npm run watch-b2\" \"wait-on dist/oneteme/jquery-apexcharts && npm run start\"",
     "test": "ng test",
-    "test:highcharts": "ng test \"@oneteme/jquery-highcharts\" --browsers=ChromeHeadless --watch=false"
+    "test:highcharts": "ng test \"@oneteme/jquery-highcharts\" --browsers=ChromeHeadless --watch=false",
+    "test:timeline": "ng test \"@oneteme/jquery-timeline\" --browsers=ChromeHeadless --watch=false"
   },
   "dependencies": {
     "@angular/animations": "^16.1.0",

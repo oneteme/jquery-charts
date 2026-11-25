@@ -32,6 +32,9 @@ interface LibItem { key: string; label: string; route: string; types: ChartTypeI
           <li [class.active]="isOrganizerRoute()">
             <button type="button" class="sidebar-link" (click)="goToOrganizer()">jquery-organizer</button>
           </li>
+          <li [class.active]="isTimelineRoute()">
+            <button type="button" class="sidebar-link" (click)="goToTimeline()">jquery-timeline</button>
+          </li>
         </ul>
       </div>
 
@@ -140,6 +143,8 @@ export class SidebarComponent implements OnInit {
 
   isOrganizerApiRoute(): boolean { return this.router.url === '/api/organizer'; }
 
+  isTimelineRoute(): boolean { return this.router.url === '/timeline'; }
+
   isChartsLib(key: string): boolean { return this.router.url.startsWith(`/charts/${key}`); }
 
   isExpanded(key: string): boolean { return this.expandedLibs.has(key); }
@@ -190,6 +195,11 @@ export class SidebarComponent implements OnInit {
 
   goToOrganizerApi() {
     this.router.navigate(['/api/organizer']);
+    if (this.isMenuOpen) this.toggleMenu();
+  }
+
+  goToTimeline() {
+    this.router.navigate(['/timeline']);
     if (this.isMenuOpen) this.toggleMenu();
   }
 
