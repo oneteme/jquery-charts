@@ -1,6 +1,6 @@
-<div class="jqt-timeline-toolbar" *ngIf="showSearchBar">
+<div class="jqt-timeline-toolbar" *ngIf="showToolbar">
   <div class="jqt-timeline-toolbar-left">
-    <div class="jqt-timeline-search">
+    <div class="jqt-timeline-search" *ngIf="showSearchBar">
       <svg class="jqt-timeline-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
         <path d="M13 13L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
@@ -17,6 +17,21 @@
       />
       <button *ngIf="searchQuery" type="button" class="jqt-timeline-search-clear" (click)="clearSearch()">×</button>
       <span class="jqt-timeline-search-count">{{ matchedCount }}</span>
+    </div>
+  </div>
+  <div class="jqt-timeline-toolbar-right" *ngIf="showLegend">
+    <div class="jqt-timeline-legend" role="group">
+      <button
+        *ngFor="let chip of legendChips; trackBy: trackChip"
+        type="button"
+        class="jqt-timeline-chip"
+        [class.inactive]="!chip.active"
+        [attr.aria-pressed]="chip.active"
+        [style.--jqt-timeline-chip-color]="chip.color"
+        (click)="toggleType(chip.key)"
+      >
+        <span class="jqt-timeline-chip-dot"></span>{{ chip.label }}<span class="jqt-timeline-chip-count" *ngIf="showLegendCounts">{{ chip.count }}</span>
+      </button>
     </div>
   </div>
 </div>

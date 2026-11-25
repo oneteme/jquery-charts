@@ -76,10 +76,36 @@ export interface TimelineSearchConfig<T = any> {
   hideEmptyGroups?: boolean;
 }
 
+/** Type d'item affiché comme chip dans la légende. */
+export interface TimelineLegendEntry {
+  /** Valeur retournée par `legend.type` pour les lignes concernées. */
+  key: string;
+  /** Libellé de la chip. Par défaut : `key`. */
+  label?: string;
+  /** Couleur CSS du point de la chip (ex. `#3b82f6`). Par défaut : couleur neutre du thème. */
+  color?: string;
+}
+
+/** Légende : une chip par type d'item, cliquable pour masquer / afficher les items du type. */
+export interface TimelineLegendConfig<T = any> {
+  enabled?: boolean;
+  /** Type de chaque ligne. Une ligne sans type n'est jamais filtrée. */
+  type: DataProvider<string | undefined>;
+  /** Types connus (libellé, couleur, ordre). Par défaut : types distincts trouvés dans les données. */
+  entries?: TimelineLegendEntry[];
+  /** Masque les chips des types sans aucune ligne. Par défaut : `true`. */
+  hideEmpty?: boolean;
+  /** Affiche le nombre de lignes de chaque type. Par défaut : `false`. */
+  showCounts?: boolean;
+  /** Types masqués au chargement. */
+  initialHidden?: string[];
+}
+
 /** Configuration d'une timeline. */
 export interface TimelineProvider<T = any> {
   item: TimelineItemProvider<T>;
   search?: TimelineSearchConfig<T>;
+  legend?: TimelineLegendConfig<T>;
   windowing?: TimelineWindowingConfig;
   /** Groupes (lanes) ; hiérarchie via `parent`. */
   groups?: TimelineGroupDef[];

@@ -2,7 +2,7 @@ import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, Input, NgZone,
   OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
-import { NgIf } from '@angular/common';
+import { NgFor, NgIf } from '@angular/common';
 import { mergeDeep } from '@oneteme/jquery-core';
 import { DataSet } from 'vis-data';
 import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
@@ -15,6 +15,7 @@ import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
 import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '../../service/timeline-search';
+import { buildLegendChips, filterItemsByLegend, TimelineLegendChip } from '../../service/timeline-legend';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
@@ -25,7 +26,7 @@ const DEFAULT_SEARCH_PLACEHOLDER = 'Rechercher...';
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgIf],
+  imports: [NgIf, NgFor],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,6 +41,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   @Output() rangeChange = new EventEmitter<TimelineRangeEvent>();
   /** Requête de recherche appliquée (après debounce). */
   @Output() searchChange = new EventEmitter<string>();
+  /** Types masqués dans la légende (après chaque clic sur une chip). */
+  @Output() legendChange = new EventEmitter<string[]>();
   /** Émis une fois l'instance vis-timeline créée : permet d'accéder à l'API native. */
   @Output() timelineReady = new EventEmitter<Timeline>();
 
@@ -49,13 +52,18 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   searchQuery = '';
   /** Nombre d'items correspondant à la recherche. */
   matchedCount = 0;
+  /** Chips de la légende. */
+  legendChips: TimelineLegendChip[] = [];
 
   private timeline?: Timeline;
   private readonly items = new DataSet<DataItem>();
   private readonly groups = new DataSet<DataGroup>();
   private rows = new Map<TimelineId, T>();
+  private types = new Map<TimelineId, string>();
+  private hiddenTypes = new Set<string>();
+  private lastInitialHidden: string | undefined;
   private allItems: DataItem[] = [];
-  /** Items après recherche : base du windowing. */
+  /** Items après légende et recherche : base du windowing. */
   private searchedItems: DataItem[] = [];
   private appliedQuery = '';
   private lastInitialQuery: string | undefined;
@@ -69,10 +77,16 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   constructor(private readonly zone: NgZone, private readonly cdr: ChangeDetectorRef) {}
 
   get showSearchBar(): boolean { return this.config?.search?.enabled === true; }
+  get showLegend(): boolean { return this.config?.legend?.enabled === true; }
+  get showToolbar(): boolean { return this.showSearchBar || this.showLegend; }
+  get showLegendCounts(): boolean { return this.config?.legend?.showCounts === true; }
+
+  trackChip(_: number, chip: TimelineLegendChip): string { return chip.key; }
   get searchPlaceholder(): string { return this.config?.search?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER; }
 
   ngAfterViewInit(): void {
     this.applyInitialQuery();
+    this.applyInitialHidden();
     this.syncData();
     this.syncGroups();
     this.zone.runOutsideAngular(() => {
@@ -93,6 +107,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.zone.runOutsideAngular(() => {
       if (changes['config']) {
         this.applyInitialQuery();
+        this.applyInitialHidden();
         this.timeline!.setOptions(this.buildOptions());
         this.syncCustomTimes();
       }
@@ -129,6 +144,26 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.applySearch();
   }
 
+  /** Masque / affiche les items d'un type de la légende. */
+  toggleType(key: string): void {
+    if (!this.hiddenTypes.delete(key)) this.hiddenTypes.add(key);
+    this.zone.runOutsideAngular(() => {
+      this.syncData();
+      this.syncGroups();
+    });
+    this.legendChange.emit([...this.hiddenTypes]);
+    this.cdr.markForCheck();
+  }
+
+  /** `initialHidden` est appliqué au premier affichage, puis à chaque fois qu'il change. */
+  private applyInitialHidden(): void {
+    const initial = this.config?.legend?.initialHidden;
+    const signature = initial?.join('\u0000');
+    if (signature === this.lastInitialHidden) return;
+    this.lastInitialHidden = signature;
+    this.hiddenTypes = new Set(initial ?? []);
+  }
+
   /** `initialQuery` est appliquée au premier affichage, puis à chaque fois qu'elle change. */
   private applyInitialQuery(): void {
     const initial = this.config?.search?.initialQuery;
@@ -158,12 +193,19 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
   private syncData(): void {
-    const mapped = mapTimelineItems(this.config.item, this.data, { inProgress: this.config.inProgress });
+    const legend = this.config.legend?.enabled ? this.config.legend : undefined;
+    const mapped = mapTimelineItems(this.config.item, this.data, {
+      inProgress: this.config.inProgress,
+      legendType: legend?.type,
+    });
     this.rows = mapped.rows;
+    this.types = mapped.types;
     this.allItems = mapped.items;
+    this.legendChips = legend ? buildLegendChips(legend, this.types, this.hiddenTypes) : [];
+    const typed = legend ? filterItemsByLegend(this.allItems, this.types, this.hiddenTypes) : this.allItems;
     this.searchedItems = this.appliedQuery
-      ? filterItemsByQuery(this.allItems, this.rows, this.appliedQuery, this.config.search?.searchFields)
-      : this.allItems;
+      ? filterItemsByQuery(typed, this.rows, this.appliedQuery, this.config.search?.searchFields)
+      : typed;
     this.matchedCount = this.searchedItems.length;
     this.renderItems();
   }

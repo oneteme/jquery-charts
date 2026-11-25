@@ -8,4 +8,5 @@ export * from './lib/service/timeline-groups';
 export * from './lib/service/timeline-format';
 export * from './lib/service/timeline-windowing';
 export * from './lib/service/timeline-search';
+export * from './lib/service/timeline-legend';
 export * from './lib/component/timeline/timeline.component';

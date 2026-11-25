@@ -9,6 +9,7 @@ interface Task {
   start: Date;
   end: Date | null;
   lane: string;
+  kind: string;
   status?: number;
 }
 
@@ -25,11 +26,11 @@ const min = (m: number) => new Date(T0 + m * 60_000);
 })
 export class TimelineDemoComponent {
   tasks: Task[] = [
-    { id: 1, label: 'Build', start: min(0), end: min(25), lane: 'ci' },
-    { id: 2, label: 'Tests', start: min(25), end: min(70), lane: 'ci' },
-    { id: 3, label: 'Déploiement', start: min(70), end: min(85), lane: 'ops', status: 500 },
-    { id: 4, label: 'Smoke tests', start: min(85), end: min(100), lane: 'ops', status: 404 },
-    { id: 5, label: 'Alerte', start: min(60), end: null, lane: 'ops' },
+    { id: 1, label: 'Build', start: min(0), end: min(25), lane: 'ci', kind: 'build' },
+    { id: 2, label: 'Tests', start: min(25), end: min(70), lane: 'ci', kind: 'test' },
+    { id: 3, label: 'Déploiement', start: min(70), end: min(85), lane: 'ops', kind: 'deploy', status: 500 },
+    { id: 4, label: 'Smoke tests', start: min(85), end: min(100), lane: 'ops', kind: 'test', status: 404 },
+    { id: 5, label: 'Alerte', start: min(60), end: null, lane: 'ops', kind: 'alert' },
   ];
 
   config: TimelineProvider<Task> = {
@@ -50,6 +51,18 @@ export class TimelineDemoComponent {
     ],
     inProgress: { enabled: true },
     search: { enabled: true, searchFields: ['label', 'lane', 'status'] },
+    legend: {
+      enabled: true,
+      showCounts: true,
+      type: field('kind'),
+      entries: [
+        { key: 'build', label: 'Build', color: '#3b82f6' },
+        { key: 'test', label: 'Tests', color: '#10b981' },
+        { key: 'deploy', label: 'Déploiement', color: '#f59e0b' },
+        { key: 'alert', label: 'Alerte', color: '#ef4444' },
+        { key: 'job', label: 'Jobs', color: '#8b5cf6' },
+      ],
+    },
     customTimes: [{ id: 'release', time: min(70), title: 'Release' }],
   };
 
@@ -59,7 +72,7 @@ export class TimelineDemoComponent {
 
   addTask(): void {
     const id = this.tasks.length + 1;
-    this.tasks = [...this.tasks, { id, label: `Tâche ${id}`, start: min(100 + id * 5), end: min(110 + id * 5), lane: id % 2 ? 'ci' : 'ops' }];
+    this.tasks = [...this.tasks, { id, label: `Tâche ${id}`, start: min(100 + id * 5), end: min(110 + id * 5), lane: id % 2 ? 'ci' : 'ops', kind: 'build' }];
   }
 
   loadMany(): void {
@@ -72,6 +85,7 @@ export class TimelineDemoComponent {
         start: min(120 + i * 3),
         end: min(120 + i * 3 + 2),
         lane: i % 2 ? 'ci' : 'ops',
+        kind: 'job',
       })),
     ];
   }

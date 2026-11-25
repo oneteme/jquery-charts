@@ -1,3 +1,4 @@
+import type { DataProvider } from '@oneteme/jquery-core';
 import type { DataItem } from 'vis-timeline';
 import {
   TimelineDate, TimelineId, TimelineInProgressConfig, TimelineItemProvider,
@@ -7,10 +8,14 @@ export interface MappedTimelineItems<T> {
   items: DataItem[];
   /** Ligne source par identifiant d'item. */
   rows: Map<TimelineId, T>;
+  /** Type de légende par identifiant d'item (lignes sans type absentes). */
+  types: Map<TimelineId, string>;
 }
 
 export interface TimelineMapOptions {
   inProgress?: TimelineInProgressConfig;
+  /** Type de légende de chaque ligne. */
+  legendType?: DataProvider<string | undefined>;
   /** Instant « maintenant » (injectable pour les tests). */
   now?: number;
 }
@@ -25,6 +30,7 @@ export function mapTimelineItems<T>(
 ): MappedTimelineItems<T> {
   const items: DataItem[] = [];
   const rows = new Map<TimelineId, T>();
+  const types = new Map<TimelineId, string>();
   const inProgress = options.inProgress?.enabled ? options.inProgress : undefined;
 
   (data ?? []).forEach((row, idx) => {
@@ -52,9 +58,11 @@ export function mapTimelineItems<T>(
 
     items.push(item as unknown as DataItem);
     rows.set(id, row);
+    const legendType = options.legendType?.(row, idx);
+    if (legendType != null) types.set(id, legendType);
   });
 
-  return { items, rows };
+  return { items, rows, types };
 }
 
 function resolveInProgressEnd(config: TimelineInProgressConfig, now = Date.now()): TimelineDate {
