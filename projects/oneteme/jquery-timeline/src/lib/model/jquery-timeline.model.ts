@@ -88,6 +88,7 @@ export interface TimelineLegendEntry {
 
 /** Légende : une chip par type d'item, cliquable pour masquer / afficher les items du type. */
 export interface TimelineLegendConfig<T = any> {
+  /** Affiche les chips. Le filtrage par type reste disponible (Organizer, `initialHidden`) même sans chips. */
   enabled?: boolean;
   /** Type de chaque ligne. Une ligne sans type n'est jamais filtrée. */
   type: DataProvider<string | undefined>;
@@ -101,11 +102,38 @@ export interface TimelineLegendConfig<T = any> {
   initialHidden?: string[];
 }
 
+/** Regroupement dynamique proposé par l'Organizer : remplace le groupe de chaque item et génère les lanes. */
+export interface TimelineGroupByDef<T = any> {
+  key: string;
+  label: string;
+  icon?: string;
+  /** Groupe (lane) de chaque ligne. Une ligne sans groupe reste hors lane. */
+  group: DataProvider<TimelineId | undefined>;
+  /** Libellé de la lane d'une valeur de groupe. Par défaut : la valeur elle-même. */
+  groupLabel?: (value: TimelineId, row: T) => string;
+}
+
+/** Bouton Organizer optionnel (nécessite `@oneteme/jquery-organizer`), affiché dans la toolbar. */
+export interface TimelineOrganizerConfig<T = any> {
+  enabled?: boolean;
+  buttonLabel?: string;
+  buttonIcon?: string;
+  showButtonIcon?: boolean;
+  hideMenuValues?: boolean;
+  /** Regroupements proposés (« Grouper par »). Le menu « Champs » reprend les types de `legend`. */
+  groupBy?: TimelineGroupByDef<T>[];
+  /** Regroupement actif au chargement. */
+  defaultGroupBy?: string;
+  /** Action plein écran dans le menu. Par défaut : `true` (si le navigateur le supporte). */
+  fullscreen?: boolean;
+}
+
 /** Configuration d'une timeline. */
 export interface TimelineProvider<T = any> {
   item: TimelineItemProvider<T>;
   search?: TimelineSearchConfig<T>;
   legend?: TimelineLegendConfig<T>;
+  organizer?: TimelineOrganizerConfig<T>;
   windowing?: TimelineWindowingConfig;
   /** Groupes (lanes) ; hiérarchie via `parent`. */
   groups?: TimelineGroupDef[];

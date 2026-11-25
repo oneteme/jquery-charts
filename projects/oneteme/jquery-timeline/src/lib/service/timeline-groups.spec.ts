@@ -1,4 +1,23 @@
-import { buildTimelineGroups } from './timeline-groups';
+import { buildGroupsFromItems, buildTimelineGroups } from './timeline-groups';
+
+describe('buildGroupsFromItems', () => {
+  const items: any[] = [
+    { id: 1, start: 0, content: 'a', group: 'b' },
+    { id: 2, start: 0, content: 'b', group: 'a' },
+    { id: 3, start: 0, content: 'c', group: 'b' },
+    { id: 4, start: 0, content: 'd' },
+  ];
+  const rows = new Map<number, { owner: string }>([[1, { owner: 'Bob' }], [2, { owner: 'Alice' }], [3, { owner: 'Bob' }], [4, { owner: '-' }]]);
+
+  it('crée une lane par valeur distincte, triée par libellé, sans lane pour les items sans groupe', () => {
+    expect(buildGroupsFromItems(items, rows, {})).toEqual([{ id: 'a', content: 'a' }, { id: 'b', content: 'b' }]);
+  });
+
+  it('nomme les lanes avec groupLabel', () => {
+    const groups = buildGroupsFromItems(items, rows, { groupLabel: (_, row) => row.owner });
+    expect(groups).toEqual([{ id: 'a', content: 'Alice' }, { id: 'b', content: 'Bob' }]);
+  });
+});
 
 describe('buildTimelineGroups', () => {
   it('reste plat sans hiérarchie', () => {

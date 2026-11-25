@@ -15,6 +15,7 @@ interface Task {
 
 const T0 = new Date().setHours(9, 0, 0, 0);
 const min = (m: number) => new Date(T0 + m * 60_000);
+const KIND_LABELS: Record<string, string> = { build: 'Build', test: 'Tests', deploy: 'Déploiement', alert: 'Alerte', job: 'Jobs' };
 
 @Component({
   selector: 'app-timeline-demo',
@@ -61,6 +62,14 @@ export class TimelineDemoComponent {
         { key: 'deploy', label: 'Déploiement', color: '#f59e0b' },
         { key: 'alert', label: 'Alerte', color: '#ef4444' },
         { key: 'job', label: 'Jobs', color: '#8b5cf6' },
+      ],
+    },
+    organizer: {
+      enabled: true,
+      defaultGroupBy: undefined,
+      groupBy: [
+        { key: 'kind', label: 'Type', group: field('kind'), groupLabel: v => KIND_LABELS[String(v)] ?? String(v) },
+        { key: 'status', label: 'Statut', group: (t: Task) => (t.status ? String(t.status) : 'OK') },
       ],
     },
     customTimes: [{ id: 'release', time: min(70), title: 'Release' }],

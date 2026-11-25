@@ -1,5 +1,26 @@
-import { TimelineGroupDef, TimelineId } from '../model/jquery-timeline.model';
-import type { DataGroup } from 'vis-timeline';
+import { TimelineGroupByDef, TimelineGroupDef, TimelineId } from '../model/jquery-timeline.model';
+import type { DataGroup, DataItem } from 'vis-timeline';
+
+/**
+ * Lanes d'un regroupement dynamique : une par valeur distincte de `item.group`, triées par libellé
+ * (ordre naturel), et nommées par `groupLabel` appliqué à la première ligne rencontrée.
+ */
+export function buildGroupsFromItems<T>(
+  items: readonly DataItem[],
+  rows: ReadonlyMap<TimelineId, T>,
+  def: Pick<TimelineGroupByDef<T>, 'groupLabel'>,
+): TimelineGroupDef[] {
+  const seen = new Map<TimelineId, string>();
+  for (const item of items) {
+    const value = item.group as TimelineId | undefined;
+    if (value == null || seen.has(value)) continue;
+    const row = rows.get(item.id as TimelineId);
+    seen.set(value, def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value));
+  }
+  return [...seen.entries()]
+    .sort(([, a], [, b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([id, content]) => ({ id, content }));
+}
 
 /**
  * Transforme des groupes déclarés à plat (avec `parent`) en groupes vis-timeline :

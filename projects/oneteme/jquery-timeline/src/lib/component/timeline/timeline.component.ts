@@ -1,21 +1,23 @@
 import {
-  AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, Input, NgZone,
-  OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
+  AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding,
+  HostListener, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
-import { mergeDeep } from '@oneteme/jquery-core';
+import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
+import { OrganizerButtonEvent, OrganizerConfig, OrganizerState } from '@oneteme/jquery-organizer';
 import { DataSet } from 'vis-data';
 import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
 import {
-  TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
+  TimelineGroupByDef, TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
-import { buildTimelineGroups } from '../../service/timeline-groups';
+import { buildGroupsFromItems, buildTimelineGroups } from '../../service/timeline-groups';
 import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
 import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '../../service/timeline-search';
 import { buildLegendChips, filterItemsByLegend, TimelineLegendChip } from '../../service/timeline-legend';
+import { TimelineOrganizerButtonComponent } from '../organizer-button/organizer-button.component';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
@@ -26,7 +28,7 @@ const DEFAULT_SEARCH_PLACEHOLDER = 'Rechercher...';
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgIf, NgFor],
+  imports: [NgIf, NgFor, TimelineOrganizerButtonComponent],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -43,9 +45,12 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   @Output() searchChange = new EventEmitter<string>();
   /** Types masqués dans la légende (après chaque clic sur une chip). */
   @Output() legendChange = new EventEmitter<string[]>();
+  /** Regroupement actif de l'Organizer (clé, ou `null` s'il est désactivé). */
+  @Output() groupByChange = new EventEmitter<string | null>();
   /** Émis une fois l'instance vis-timeline créée : permet d'accéder à l'API native. */
   @Output() timelineReady = new EventEmitter<Timeline>();
 
+  @HostBinding('class.visual-fullscreen') isFullscreen = false;
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLElement>;
 
   /** Saisie en cours dans la barre de recherche. */
@@ -54,6 +59,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   matchedCount = 0;
   /** Chips de la légende. */
   legendChips: TimelineLegendChip[] = [];
+  /** Configuration et état du bouton Organizer (recalculés à chaque changement, pas à chaque détection). */
+  organizerConfig: OrganizerConfig = {};
+  organizerState: OrganizerState = {};
 
   private timeline?: Timeline;
   private readonly items = new DataSet<DataItem>();
@@ -62,6 +70,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private types = new Map<TimelineId, string>();
   private hiddenTypes = new Set<string>();
   private lastInitialHidden: string | undefined;
+  private groupByKey: string | null = null;
+  private lastDefaultGroupBy: string | undefined;
   private allItems: DataItem[] = [];
   /** Items après légende et recherche : base du windowing. */
   private searchedItems: DataItem[] = [];
@@ -74,12 +84,18 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private customTimeIds: TimelineId[] = [];
   private resizeObserver?: ResizeObserver;
 
-  constructor(private readonly zone: NgZone, private readonly cdr: ChangeDetectorRef) {}
+  constructor(
+    private readonly zone: NgZone,
+    private readonly cdr: ChangeDetectorRef,
+    private readonly el: ElementRef<HTMLElement>,
+  ) {}
 
   get showSearchBar(): boolean { return this.config?.search?.enabled === true; }
-  get showLegend(): boolean { return this.config?.legend?.enabled === true; }
-  get showToolbar(): boolean { return this.showSearchBar || this.showLegend; }
+  get showLegend(): boolean { return this.config?.legend?.enabled === true && this.legendChips.length > 0; }
+  get showOrganizer(): boolean { return this.config?.organizer?.enabled === true; }
+  get showToolbar(): boolean { return this.showSearchBar || this.showLegend || this.showOrganizer; }
   get showLegendCounts(): boolean { return this.config?.legend?.showCounts === true; }
+  get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
 
   trackChip(_: number, chip: TimelineLegendChip): string { return chip.key; }
   get searchPlaceholder(): string { return this.config?.search?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER; }
@@ -87,8 +103,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   ngAfterViewInit(): void {
     this.applyInitialQuery();
     this.applyInitialHidden();
+    this.applyInitialGroupBy();
     this.syncData();
     this.syncGroups();
+    this.refreshOrganizer();
     this.zone.runOutsideAngular(() => {
       this.timeline = new Timeline(this.host.nativeElement, this.items, this.buildOptions());
       if (this.hasGroups) this.timeline.setGroups(this.groups);
@@ -108,16 +126,12 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       if (changes['config']) {
         this.applyInitialQuery();
         this.applyInitialHidden();
+        this.applyInitialGroupBy();
         this.timeline!.setOptions(this.buildOptions());
         this.syncCustomTimes();
       }
       if (changes['config'] || changes['data']) {
-        this.syncData();
-        this.syncGroups();
-        if (this.hasGroups !== this.groupsBound) {
-          this.timeline!.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
-          this.groupsBound = this.hasGroups;
-        }
+        this.refresh();
         this.fitIfNeeded();
       }
     });
@@ -146,13 +160,100 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Masque / affiche les items d'un type de la légende. */
   toggleType(key: string): void {
-    if (!this.hiddenTypes.delete(key)) this.hiddenTypes.add(key);
+    this.setHiddenTypes(key, this.hiddenTypes.has(key));
+  }
+
+  /** Active ou désactive le regroupement de l'Organizer (`null` : retour aux groupes de la config). */
+  setGroupBy(key: string | null): void {
+    const known = this.config?.organizer?.groupBy?.some(def => def.key === key) === true;
+    const next = known ? key : null;
+    if (next === this.groupByKey) return;
+    this.groupByKey = next;
+    this.refreshAndRender();
+    this.groupByChange.emit(next);
+  }
+
+  async toggleFullscreen(): Promise<void> {
+    await FullscreenManager.toggle(this.el.nativeElement);
+    this.onFullscreenChange();
+  }
+
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    const active = FullscreenManager.isActive(this.el.nativeElement);
+    if (active === this.isFullscreen) return;
+    this.isFullscreen = active;
     this.zone.runOutsideAngular(() => {
-      this.syncData();
-      this.syncGroups();
+      this.timeline?.setOptions(this.buildOptions());
+      this.timeline?.redraw();
     });
-    this.legendChange.emit([...this.hiddenTypes]);
+    this.refreshOrganizer();
     this.cdr.markForCheck();
+  }
+
+  onOrganizerViewChange(event: OrganizerButtonEvent): void {
+    if (event.type === 'fieldToggled') {
+      const visible = new Set(event.state.visibleFields ?? []);
+      const hidden = new Set(this.hiddenTypes);
+      for (const chip of this.legendChips) {
+        if (visible.has(chip.key)) hidden.delete(chip.key);
+        else hidden.add(chip.key);
+      }
+      this.applyHiddenTypes(hidden);
+    } else if (event.type === 'groupBySelected') {
+      const key = event.state.selectedGroupBy ?? null;
+      this.setGroupBy(key === this.groupByKey ? null : key);
+    }
+  }
+
+  private setHiddenTypes(key: string, visible: boolean): void {
+    const hidden = new Set(this.hiddenTypes);
+    if (visible) hidden.delete(key);
+    else hidden.add(key);
+    this.applyHiddenTypes(hidden);
+  }
+
+  private applyHiddenTypes(hidden: Set<string>): void {
+    this.hiddenTypes = hidden;
+    this.refreshAndRender();
+    this.legendChange.emit([...this.hiddenTypes]);
+  }
+
+  /** Recalcule items, groupes et Organizer hors zone, puis demande un rafraîchissement du template. */
+  private refreshAndRender(): void {
+    this.zone.runOutsideAngular(() => this.refresh());
+    this.cdr.markForCheck();
+  }
+
+  private refresh(): void {
+    this.syncData();
+    this.syncGroups();
+    if (this.timeline && this.hasGroups !== this.groupsBound) {
+      this.timeline.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
+      this.groupsBound = this.hasGroups;
+    }
+    this.refreshOrganizer();
+  }
+
+  private refreshOrganizer(): void {
+    const organizer = this.config?.organizer;
+    if (organizer?.enabled !== true) return;
+    const fullscreen = organizer.fullscreen !== false && FullscreenManager.isSupported(this.el.nativeElement);
+    this.organizerConfig = {
+      fields: this.legendChips.length ? this.legendChips.map(c => ({ id: c.key, label: c.label, state: 'ready' as const })) : undefined,
+      groups: organizer.groupBy?.length ? organizer.groupBy.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
+      buttonLabel: organizer.buttonLabel,
+      buttonIcon: organizer.buttonIcon,
+      showButtonIcon: organizer.showButtonIcon,
+      showActions: fullscreen,
+      actions: { showCopy: false, showFullscreen: true },
+      onToggleFullscreen: fullscreen ? () => this.toggleFullscreen() : undefined,
+      isFullscreen: this.isFullscreen,
+    };
+    this.organizerState = {
+      visibleFields: this.legendChips.filter(c => c.active).map(c => c.key),
+      selectedGroupBy: this.groupByKey ?? undefined,
+    };
   }
 
   /** `initialHidden` est appliqué au premier affichage, puis à chaque fois qu'il change. */
@@ -162,6 +263,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (signature === this.lastInitialHidden) return;
     this.lastInitialHidden = signature;
     this.hiddenTypes = new Set(initial ?? []);
+  }
+
+  /** `defaultGroupBy` est appliqué au premier affichage, puis à chaque fois qu'il change. */
+  private applyInitialGroupBy(): void {
+    const initial = this.config?.organizer?.defaultGroupBy;
+    if (initial === this.lastDefaultGroupBy) return;
+    this.lastDefaultGroupBy = initial;
+    this.groupByKey = this.config?.organizer?.groupBy?.some(def => def.key === initial) ? initial! : null;
   }
 
   /** `initialQuery` est appliquée au premier affichage, puis à chaque fois qu'elle change. */
@@ -177,24 +286,26 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const query = normalizeSearchQuery(this.searchQuery);
     const changed = query !== this.appliedQuery;
     this.appliedQuery = query;
-    this.zone.runOutsideAngular(() => {
-      this.syncData();
-      this.syncGroups();
-    });
+    this.refreshAndRender();
     if (changed) this.searchChange.emit(query);
-    this.cdr.markForCheck();
   }
 
   private buildOptions(): TimelineOptions {
     const options = mergeDeep({}, DEFAULT_OPTIONS, this.config?.options ?? {}) as TimelineOptions;
-    if (this.config?.height) options.height = this.config.height;
+    if (this.isFullscreen) options.height = '100%';
+    else if (this.config?.height) options.height = this.config.height;
     return options;
+  }
+
+  private get activeGroupBy(): TimelineGroupByDef<T> | undefined {
+    return this.groupByKey === null ? undefined : this.config.organizer?.groupBy?.find(def => def.key === this.groupByKey);
   }
 
   /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
   private syncData(): void {
-    const legend = this.config.legend?.enabled ? this.config.legend : undefined;
-    const mapped = mapTimelineItems(this.config.item, this.data, {
+    const legend = this.config.legend;
+    const groupBy = this.activeGroupBy;
+    const mapped = mapTimelineItems(groupBy ? { ...this.config.item, group: groupBy.group } : this.config.item, this.data, {
       inProgress: this.config.inProgress,
       legendType: legend?.type,
     });
@@ -225,7 +336,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   }
 
   private syncGroups(): void {
-    const groups = buildTimelineGroups(this.config.groups);
+    const groupBy = this.activeGroupBy;
+    const groups = buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy) : this.config.groups);
     this.hasGroups = groups.length > 0;
     const hideEmpty = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
     this.syncDataSet(this.groups, hideEmpty ? filterGroupsByItems(groups, this.searchedItems) : groups);

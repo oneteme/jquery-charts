@@ -8,3 +8,17 @@ jquery-timeline {
 jquery-timeline .jqt-timeline-host {
   width: 100%;
 }
+
+jquery-timeline.visual-fullscreen {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12px;
+  background: var(--jqt-timeline-bg, var(--jqt-surface-color, #ffffff));
+
+  .jqt-timeline-host {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}

@@ -19,8 +19,8 @@
       <span class="jqt-timeline-search-count">{{ matchedCount }}</span>
     </div>
   </div>
-  <div class="jqt-timeline-toolbar-right" *ngIf="showLegend">
-    <div class="jqt-timeline-legend" role="group">
+  <div class="jqt-timeline-toolbar-right" *ngIf="showLegend || showOrganizer">
+    <div class="jqt-timeline-legend" role="group" *ngIf="showLegend">
       <button
         *ngFor="let chip of legendChips; trackBy: trackChip"
         type="button"
@@ -33,6 +33,13 @@
         <span class="jqt-timeline-chip-dot"></span>{{ chip.label }}<span class="jqt-timeline-chip-count" *ngIf="showLegendCounts">{{ chip.count }}</span>
       </button>
     </div>
+    <timeline-organizer-button
+      *ngIf="showOrganizer"
+      [config]="organizerConfig"
+      [state]="organizerState"
+      [hideMenuValues]="organizerHideMenuValues"
+      (viewChange)="onOrganizerViewChange($event)">
+    </timeline-organizer-button>
   </div>
 </div>
 <div #host class="jqt-timeline-host"></div>
