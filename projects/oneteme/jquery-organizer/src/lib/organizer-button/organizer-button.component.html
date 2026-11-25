@@ -549,7 +549,7 @@
        (mousedown)="$event.stopPropagation()"
        (click)="$event.stopPropagation()"
        (keydown)="$event.stopPropagation()">
-    <button type="button" class="organizer-submenu-item" (click)="onPreferencesEdit()">
+    <button *ngIf="config.onPreferencesEdit" type="button" class="organizer-submenu-item" (click)="onPreferencesEdit()">
       <span class="organizer-submenu-check"></span>
       <mat-icon class="organizer-submenu-icon">edit</mat-icon>Éditer
     </button>
