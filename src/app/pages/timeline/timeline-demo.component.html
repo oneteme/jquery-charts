@@ -5,4 +5,11 @@
     (Organizer, barre de recherche, styles par défaut).
   </p>
   <p class="timeline-demo-status">En cours de développement.</p>
+
+  <div class="timeline-demo-actions">
+    <button type="button" (click)="addTask()">Ajouter une tâche</button>
+    <span *ngIf="lastClick">Dernier clic : {{ lastClick }}</span>
+  </div>
+
+  <jquery-timeline [config]="config" [data]="tasks" (itemClick)="onItemClick($event)"></jquery-timeline>
 </section>

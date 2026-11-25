@@ -17,7 +17,8 @@
           "options": {
             "styles": [
               "src/styles.scss",
-              "./projects/oneteme/jquery-apexcharts/src/assets/styles/styles.scss"
+              "./projects/oneteme/jquery-apexcharts/src/assets/styles/styles.scss",
+              "node_modules/vis-timeline/styles/vis-timeline-graph2d.min.css"
             ],
             "outputPath": "dist/jquery-charts",
             "index": "src/index.html",

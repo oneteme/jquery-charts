@@ -11,6 +11,13 @@
   padding: 2.5rem clamp(1rem, 3vw, 3.5rem) 3rem;
 }
 
+.timeline-demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
 .timeline-demo-status {
   color: #5b7078;
 }

@@ -1,0 +1,137 @@
+import {
+  AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, NgZone,
+  OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
+} from '@angular/core';
+import { mergeDeep } from '@oneteme/jquery-core';
+import { DataSet } from 'vis-data';
+import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
+import {
+  TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
+} from '../../model/jquery-timeline.model';
+import { mapTimelineItems } from '../../service/timeline-mapper';
+
+const DEFAULT_OPTIONS: TimelineOptions = {
+  tooltip: { followMouse: true },
+};
+
+@Component({
+  selector: 'jquery-timeline',
+  standalone: true,
+  template: '<div #host class="jqt-timeline-host"></div>',
+  styleUrls: ['./timeline.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  encapsulation: ViewEncapsulation.None,
+})
+export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnDestroy {
+  @Input({ required: true }) config!: TimelineProvider<T>;
+  @Input() data: T[] | null | undefined = [];
+
+  @Output() itemClick = new EventEmitter<TimelineItemEvent<T>>();
+  @Output() itemDoubleClick = new EventEmitter<TimelineItemEvent<T>>();
+  @Output() rangeChange = new EventEmitter<TimelineRangeEvent>();
+  /** Émis une fois l'instance vis-timeline créée : permet d'accéder à l'API native. */
+  @Output() timelineReady = new EventEmitter<Timeline>();
+
+  @ViewChild('host', { static: true }) private host!: ElementRef<HTMLElement>;
+
+  private timeline?: Timeline;
+  private readonly items = new DataSet<DataItem>();
+  private readonly groups = new DataSet<DataGroup>();
+  private rows = new Map<TimelineId, T>();
+  private hasGroups = false;
+  private fitted = false;
+  private resizeObserver?: ResizeObserver;
+
+  constructor(private readonly zone: NgZone) {}
+
+  ngAfterViewInit(): void {
+    this.syncData();
+    this.syncGroups();
+    this.zone.runOutsideAngular(() => {
+      this.timeline = new Timeline(this.host.nativeElement, this.items, this.buildOptions());
+      if (this.hasGroups) this.timeline.setGroups(this.groups);
+      this.bindEvents(this.timeline);
+      this.observeResize();
+    });
+    this.fitIfNeeded();
+    this.timelineReady.emit(this.timeline);
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!this.timeline) return;
+    this.zone.runOutsideAngular(() => {
+      if (changes['config']) {
+        this.syncGroups();
+        this.timeline!.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
+        this.timeline!.setOptions(this.buildOptions());
+      }
+      if (changes['config'] || changes['data']) {
+        this.syncData();
+        this.fitIfNeeded();
+      }
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.resizeObserver?.disconnect();
+    this.timeline?.destroy();
+    this.timeline = undefined;
+  }
+
+  private buildOptions(): TimelineOptions {
+    const options = mergeDeep({}, DEFAULT_OPTIONS, this.config?.options ?? {}) as TimelineOptions;
+    if (this.config?.height) options.height = this.config.height;
+    return options;
+  }
+
+  /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
+  private syncData(): void {
+    const mapped = mapTimelineItems(this.config.item, this.data);
+    this.rows = mapped.rows;
+    this.syncDataSet(this.items, mapped.items);
+  }
+
+  private syncGroups(): void {
+    const groups = this.config.groups ?? [];
+    this.hasGroups = groups.length > 0;
+    this.syncDataSet(this.groups, groups);
+  }
+
+  private syncDataSet<D extends { id?: TimelineId }>(set: DataSet<any, any>, next: D[]): void {
+    const nextIds = new Set(next.map(d => d.id));
+    const stale = set.getIds().filter(id => !nextIds.has(id));
+    if (stale.length) set.remove(stale);
+    if (next.length) set.update(next);
+  }
+
+  /** vis-timeline ne cadre la vue qu'à la création : on cadre à la première arrivée de données. */
+  private fitIfNeeded(): void {
+    if (this.fitted || !this.timeline || this.items.length === 0) return;
+    this.fitted = true;
+    const { start, end } = this.config.options ?? {};
+    if (start === undefined && end === undefined) this.timeline.fit({ animation: false });
+  }
+
+  private bindEvents(timeline: Timeline): void {
+    const itemEvent = (props: any): TimelineItemEvent<T> | null =>
+      props?.item == null ? null : { id: props.item, row: this.rows.get(props.item), event: props.event };
+
+    timeline.on('click', props => {
+      const event = itemEvent(props);
+      if (event) this.zone.run(() => this.itemClick.emit(event));
+    });
+    timeline.on('doubleClick', props => {
+      const event = itemEvent(props);
+      if (event) this.zone.run(() => this.itemDoubleClick.emit(event));
+    });
+    timeline.on('rangechanged', props => {
+      this.zone.run(() => this.rangeChange.emit({ start: props.start, end: props.end, byUser: props.byUser }));
+    });
+  }
+
+  private observeResize(): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    this.resizeObserver = new ResizeObserver(() => this.timeline?.redraw());
+    this.resizeObserver.observe(this.host.nativeElement);
+  }
+}

@@ -1,10 +1,60 @@
+import { NgIf } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { field } from '@oneteme/jquery-core';
+import { TimelineComponent, TimelineItemEvent, TimelineProvider } from '@oneteme/jquery-timeline';
+
+interface Task {
+  id: number;
+  label: string;
+  start: Date;
+  end: Date | null;
+  lane: string;
+}
+
+const T0 = new Date().setHours(9, 0, 0, 0);
+const min = (m: number) => new Date(T0 + m * 60_000);
 
 @Component({
   selector: 'app-timeline-demo',
   standalone: true,
+  imports: [NgIf, TimelineComponent],
   templateUrl: './timeline-demo.component.html',
   styleUrls: ['./timeline-demo.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TimelineDemoComponent {}
+export class TimelineDemoComponent {
+  tasks: Task[] = [
+    { id: 1, label: 'Build', start: min(0), end: min(25), lane: 'ci' },
+    { id: 2, label: 'Tests', start: min(25), end: min(70), lane: 'ci' },
+    { id: 3, label: 'Déploiement', start: min(70), end: min(85), lane: 'ops' },
+    { id: 4, label: 'Smoke tests', start: min(85), end: min(100), lane: 'ops' },
+    { id: 5, label: 'Alerte', start: min(60), end: null, lane: 'ops' },
+  ];
+
+  config: TimelineProvider<Task> = {
+    height: '320px',
+    item: {
+      id: field('id'),
+      start: field('start'),
+      end: field('end'),
+      content: field('label'),
+      group: field('lane'),
+      title: (t: Task) => `${t.label} (${t.lane})`,
+    },
+    groups: [
+      { id: 'ci', content: 'CI' },
+      { id: 'ops', content: 'Ops' },
+    ],
+  };
+
+  lastClick = '';
+
+  addTask(): void {
+    const id = this.tasks.length + 1;
+    this.tasks = [...this.tasks, { id, label: `Tâche ${id}`, start: min(100 + id * 5), end: min(110 + id * 5), lane: id % 2 ? 'ci' : 'ops' }];
+  }
+
+  onItemClick(e: TimelineItemEvent<Task>): void {
+    this.lastClick = e.row?.label ?? String(e.id);
+  }
+}

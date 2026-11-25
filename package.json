@@ -85,6 +85,8 @@
     "karma-jasmine-html-reporter": "~2.1.0",
     "ng-packagr": "^16.0.0",
     "typescript": "~5.1.6",
+    "vis-data": "^7.1.10",
+    "vis-timeline": "~7.7.4",
     "wait-on": "^8.0.2"
   }
 }
