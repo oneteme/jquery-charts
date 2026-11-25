@@ -8,8 +8,11 @@
 
   <div class="timeline-demo-actions">
     <button type="button" (click)="addTask()">Ajouter une tâche</button>
+    <button type="button" (click)="loadMany()">Charger 2000 tâches</button>
+    <span>Items chargés dans vis : {{ visibleCount }} / {{ tasks.length }}</span>
     <span *ngIf="lastClick">Dernier clic : {{ lastClick }}</span>
   </div>
 
-  <jquery-timeline [config]="config" [data]="tasks" (itemClick)="onItemClick($event)"></jquery-timeline>
+  <jquery-timeline [config]="config" [data]="tasks" (itemClick)="onItemClick($event)"
+                   (timelineReady)="onReady($event)" (rangeChange)="onRangeChange()"></jquery-timeline>
 </section>

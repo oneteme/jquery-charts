@@ -10,6 +10,9 @@ import {
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
 import { buildTimelineGroups } from '../../service/timeline-groups';
+import {
+  DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
+} from '../../service/timeline-windowing';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
@@ -39,6 +42,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private readonly items = new DataSet<DataItem>();
   private readonly groups = new DataSet<DataGroup>();
   private rows = new Map<TimelineId, T>();
+  private allItems: DataItem[] = [];
   private hasGroups = false;
   private fitted = false;
   private customTimeIds: TimelineId[] = [];
@@ -92,7 +96,22 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private syncData(): void {
     const mapped = mapTimelineItems(this.config.item, this.data, { inProgress: this.config.inProgress });
     this.rows = mapped.rows;
-    this.syncDataSet(this.items, mapped.items);
+    this.allItems = mapped.items;
+    this.renderItems();
+  }
+
+  /**
+   * Avant le premier cadrage, tous les items sont chargés (`fit()` s'appuie sur le DataSet) ;
+   * ensuite, au-delà du seuil, seuls les items de la plage visible le sont.
+   */
+  private renderItems(): void {
+    const window = this.fitted && this.timeline && isWindowingActive(this.config.windowing, this.allItems.length)
+      ? this.timeline.getWindow()
+      : undefined;
+    const visible = window
+      ? filterItemsByRange(this.allItems, window, this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING)
+      : this.allItems;
+    this.syncDataSet(this.items, visible);
   }
 
   private syncGroups(): void {
@@ -125,10 +144,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** vis-timeline ne cadre la vue qu'à la création : on cadre à la première arrivée de données. */
   private fitIfNeeded(): void {
-    if (this.fitted || !this.timeline || this.items.length === 0) return;
+    if (this.fitted || !this.timeline || this.allItems.length === 0) return;
     this.fitted = true;
     const { start, end } = this.config.options ?? {};
     if (start === undefined && end === undefined) this.timeline.fit({ animation: false });
+    this.renderItems();
   }
 
   private bindEvents(timeline: Timeline): void {
@@ -144,6 +164,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       if (event) this.zone.run(() => this.itemDoubleClick.emit(event));
     });
     timeline.on('rangechanged', props => {
+      this.renderItems();
       this.zone.run(() => this.rangeChange.emit({ start: props.start, end: props.end, byUser: props.byUser }));
     });
   }

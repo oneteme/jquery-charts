@@ -46,9 +46,23 @@ export interface TimelineCustomTime {
   title?: string;
 }
 
+/**
+ * Windowing : au-delà de `threshold` items, seuls ceux de la plage visible sont confiés à vis-timeline,
+ * et la sélection est recalculée à chaque `rangechanged`.
+ */
+export interface TimelineWindowingConfig {
+  /** Par défaut : `true`. */
+  enabled?: boolean;
+  /** Nombre d'items à partir duquel le windowing s'applique. Par défaut : 50. */
+  threshold?: number;
+  /** Marge ajoutée de chaque côté de la plage visible, en ratio de sa largeur. Par défaut : 0.01. */
+  padding?: number;
+}
+
 /** Configuration d'une timeline. */
 export interface TimelineProvider<T = any> {
   item: TimelineItemProvider<T>;
+  windowing?: TimelineWindowingConfig;
   /** Groupes (lanes) ; hiérarchie via `parent`. */
   groups?: TimelineGroupDef[];
   inProgress?: TimelineInProgressConfig;

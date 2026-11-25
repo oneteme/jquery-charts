@@ -1,7 +1,7 @@
 import { NgIf } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { field } from '@oneteme/jquery-core';
-import { TimelineComponent, TimelineItemEvent, TimelineProvider, formatTimelineRange } from '@oneteme/jquery-timeline';
+import { TimelineComponent, TimelineInstance, TimelineItemEvent, TimelineProvider, formatTimelineRange } from '@oneteme/jquery-timeline';
 
 interface Task {
   id: number;
@@ -51,10 +51,34 @@ export class TimelineDemoComponent {
   };
 
   lastClick = '';
+  visibleCount = this.tasks.length;
+  private timeline?: TimelineInstance;
 
   addTask(): void {
     const id = this.tasks.length + 1;
     this.tasks = [...this.tasks, { id, label: `Tâche ${id}`, start: min(100 + id * 5), end: min(110 + id * 5), lane: id % 2 ? 'ci' : 'ops' }];
+  }
+
+  loadMany(): void {
+    const base = this.tasks.length;
+    this.tasks = [
+      ...this.tasks,
+      ...Array.from({ length: 2000 }, (_, i): Task => ({
+        id: base + i + 1,
+        label: `Job ${i + 1}`,
+        start: min(120 + i * 3),
+        end: min(120 + i * 3 + 2),
+        lane: i % 2 ? 'ci' : 'ops',
+      })),
+    ];
+  }
+
+  onReady(timeline: TimelineInstance): void {
+    this.timeline = timeline;
+  }
+
+  onRangeChange(): void {
+    this.visibleCount = (this.timeline as any)?.itemsData?.length ?? 0;
   }
 
   onItemClick(e: TimelineItemEvent<Task>): void {
