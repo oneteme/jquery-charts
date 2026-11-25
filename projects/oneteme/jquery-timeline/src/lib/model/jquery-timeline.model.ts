@@ -59,9 +59,27 @@ export interface TimelineWindowingConfig {
   padding?: number;
 }
 
+/** Champ interrogé par la recherche : clé de la ligne ou fonction qui en extrait un texte. */
+export type TimelineSearchField<T = any> = (keyof T & string) | ((row: T) => unknown);
+
+/** Barre de recherche au-dessus de la timeline (même toolbar que jquery-table). */
+export interface TimelineSearchConfig<T = any> {
+  enabled?: boolean;
+  /** Requête appliquée au chargement. */
+  initialQuery?: string;
+  placeholder?: string;
+  /** Délai avant application de la saisie, en ms. Par défaut : 200. */
+  debounceMs?: number;
+  /** Champs de la ligne source interrogés. Par défaut : `content` et `title` des items. */
+  searchFields?: TimelineSearchField<T>[];
+  /** Pendant une recherche, masque les groupes sans item correspondant. Par défaut : `true`. */
+  hideEmptyGroups?: boolean;
+}
+
 /** Configuration d'une timeline. */
 export interface TimelineProvider<T = any> {
   item: TimelineItemProvider<T>;
+  search?: TimelineSearchConfig<T>;
   windowing?: TimelineWindowingConfig;
   /** Groupes (lanes) ; hiérarchie via `parent`. */
   groups?: TimelineGroupDef[];

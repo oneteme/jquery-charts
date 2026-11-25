@@ -49,6 +49,7 @@ export class TimelineDemoComponent {
       { id: 'ops', content: 'Ops', parent: 'pipeline' },
     ],
     inProgress: { enabled: true },
+    search: { enabled: true, searchFields: ['label', 'lane', 'status'] },
     customTimes: [{ id: 'release', time: min(70), title: 'Release' }],
   };
 

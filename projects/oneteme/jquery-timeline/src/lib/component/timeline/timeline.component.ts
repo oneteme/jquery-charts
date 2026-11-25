@@ -1,7 +1,8 @@
 import {
-  AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, NgZone,
+  AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, Input, NgZone,
   OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
+import { NgIf } from '@angular/common';
 import { mergeDeep } from '@oneteme/jquery-core';
 import { DataSet } from 'vis-data';
 import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
@@ -13,15 +14,19 @@ import { buildTimelineGroups } from '../../service/timeline-groups';
 import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
+import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '../../service/timeline-search';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
 };
+const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
+const DEFAULT_SEARCH_PLACEHOLDER = 'Rechercher...';
 
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  template: '<div #host class="jqt-timeline-host"></div>',
+  imports: [NgIf],
+  templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
@@ -33,34 +38,53 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   @Output() itemClick = new EventEmitter<TimelineItemEvent<T>>();
   @Output() itemDoubleClick = new EventEmitter<TimelineItemEvent<T>>();
   @Output() rangeChange = new EventEmitter<TimelineRangeEvent>();
+  /** Requête de recherche appliquée (après debounce). */
+  @Output() searchChange = new EventEmitter<string>();
   /** Émis une fois l'instance vis-timeline créée : permet d'accéder à l'API native. */
   @Output() timelineReady = new EventEmitter<Timeline>();
 
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLElement>;
+
+  /** Saisie en cours dans la barre de recherche. */
+  searchQuery = '';
+  /** Nombre d'items correspondant à la recherche. */
+  matchedCount = 0;
 
   private timeline?: Timeline;
   private readonly items = new DataSet<DataItem>();
   private readonly groups = new DataSet<DataGroup>();
   private rows = new Map<TimelineId, T>();
   private allItems: DataItem[] = [];
+  /** Items après recherche : base du windowing. */
+  private searchedItems: DataItem[] = [];
+  private appliedQuery = '';
+  private lastInitialQuery: string | undefined;
+  private searchTimer?: ReturnType<typeof setTimeout>;
   private hasGroups = false;
+  private groupsBound = false;
   private fitted = false;
   private customTimeIds: TimelineId[] = [];
   private resizeObserver?: ResizeObserver;
 
-  constructor(private readonly zone: NgZone) {}
+  constructor(private readonly zone: NgZone, private readonly cdr: ChangeDetectorRef) {}
+
+  get showSearchBar(): boolean { return this.config?.search?.enabled === true; }
+  get searchPlaceholder(): string { return this.config?.search?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER; }
 
   ngAfterViewInit(): void {
+    this.applyInitialQuery();
     this.syncData();
     this.syncGroups();
     this.zone.runOutsideAngular(() => {
       this.timeline = new Timeline(this.host.nativeElement, this.items, this.buildOptions());
       if (this.hasGroups) this.timeline.setGroups(this.groups);
+      this.groupsBound = this.hasGroups;
       this.syncCustomTimes();
       this.bindEvents(this.timeline);
       this.observeResize();
     });
     this.fitIfNeeded();
+    this.cdr.detectChanges();
     this.timelineReady.emit(this.timeline);
   }
 
@@ -68,22 +92,62 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (!this.timeline) return;
     this.zone.runOutsideAngular(() => {
       if (changes['config']) {
-        this.syncGroups();
-        this.timeline!.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
+        this.applyInitialQuery();
         this.timeline!.setOptions(this.buildOptions());
         this.syncCustomTimes();
       }
       if (changes['config'] || changes['data']) {
         this.syncData();
+        this.syncGroups();
+        if (this.hasGroups !== this.groupsBound) {
+          this.timeline!.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
+          this.groupsBound = this.hasGroups;
+        }
         this.fitIfNeeded();
       }
     });
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.searchTimer);
     this.resizeObserver?.disconnect();
     this.timeline?.destroy();
     this.timeline = undefined;
+  }
+
+  onSearchInput(value: string): void {
+    this.searchQuery = value;
+    clearTimeout(this.searchTimer);
+    const delay = this.config?.search?.debounceMs ?? DEFAULT_SEARCH_DEBOUNCE_MS;
+    if (delay <= 0) this.applySearch();
+    else this.searchTimer = setTimeout(() => this.applySearch(), delay);
+  }
+
+  clearSearch(): void {
+    clearTimeout(this.searchTimer);
+    this.searchQuery = '';
+    this.applySearch();
+  }
+
+  /** `initialQuery` est appliquée au premier affichage, puis à chaque fois qu'elle change. */
+  private applyInitialQuery(): void {
+    const initial = this.config?.search?.initialQuery;
+    if (initial === this.lastInitialQuery) return;
+    this.lastInitialQuery = initial;
+    this.searchQuery = initial ?? '';
+    this.appliedQuery = normalizeSearchQuery(this.searchQuery);
+  }
+
+  private applySearch(): void {
+    const query = normalizeSearchQuery(this.searchQuery);
+    const changed = query !== this.appliedQuery;
+    this.appliedQuery = query;
+    this.zone.runOutsideAngular(() => {
+      this.syncData();
+      this.syncGroups();
+    });
+    if (changed) this.searchChange.emit(query);
+    this.cdr.markForCheck();
   }
 
   private buildOptions(): TimelineOptions {
@@ -97,6 +161,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const mapped = mapTimelineItems(this.config.item, this.data, { inProgress: this.config.inProgress });
     this.rows = mapped.rows;
     this.allItems = mapped.items;
+    this.searchedItems = this.appliedQuery
+      ? filterItemsByQuery(this.allItems, this.rows, this.appliedQuery, this.config.search?.searchFields)
+      : this.allItems;
+    this.matchedCount = this.searchedItems.length;
     this.renderItems();
   }
 
@@ -105,19 +173,20 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
    * ensuite, au-delà du seuil, seuls les items de la plage visible le sont.
    */
   private renderItems(): void {
-    const window = this.fitted && this.timeline && isWindowingActive(this.config.windowing, this.allItems.length)
+    const window = this.fitted && this.timeline && isWindowingActive(this.config.windowing, this.searchedItems.length)
       ? this.timeline.getWindow()
       : undefined;
     const visible = window
-      ? filterItemsByRange(this.allItems, window, this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING)
-      : this.allItems;
+      ? filterItemsByRange(this.searchedItems, window, this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING)
+      : this.searchedItems;
     this.syncDataSet(this.items, visible);
   }
 
   private syncGroups(): void {
     const groups = buildTimelineGroups(this.config.groups);
     this.hasGroups = groups.length > 0;
-    this.syncDataSet(this.groups, groups);
+    const hideEmpty = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
+    this.syncDataSet(this.groups, hideEmpty ? filterGroupsByItems(groups, this.searchedItems) : groups);
   }
 
   private syncCustomTimes(): void {
@@ -144,7 +213,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** vis-timeline ne cadre la vue qu'à la création : on cadre à la première arrivée de données. */
   private fitIfNeeded(): void {
-    if (this.fitted || !this.timeline || this.allItems.length === 0) return;
+    if (this.fitted || !this.timeline || this.searchedItems.length === 0) return;
     this.fitted = true;
     const { start, end } = this.config.options ?? {};
     if (start === undefined && end === undefined) this.timeline.fit({ animation: false });

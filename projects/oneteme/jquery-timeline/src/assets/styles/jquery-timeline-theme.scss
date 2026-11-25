@@ -23,6 +23,80 @@
 }
 
 jquery-timeline {
+  // Barre de recherche (mêmes proportions que la toolbar de jquery-table)
+  .jqt-timeline-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 0 8px;
+  }
+  .jqt-timeline-toolbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .jqt-timeline-search {
+    display: inline-flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    height: tok(toolbar-control-height, 34px, jqt-toolbar-control-height);
+    padding: 0 8px;
+    gap: 6px;
+    border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+    border-radius: 8px;
+    background: tok(bg, #ffffff, jqt-surface-color);
+
+    &:focus-within { border-color: tok(text-muted-color, #9ca3af, jqt-text-muted); }
+  }
+  .jqt-timeline-search-icon {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    color: tok(text-muted-color, #9ca3af, jqt-text-muted);
+  }
+  .jqt-timeline-search-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    color: tok(text-color, #111827, jqt-text-color);
+
+    &::placeholder { color: tok(text-muted-color, #9ca3af, jqt-text-muted); }
+  }
+  .jqt-timeline-search-clear {
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    color: tok(text-muted-color, #9ca3af, jqt-text-muted);
+
+    &:hover { color: tok(text-color, #111827, jqt-text-color); }
+  }
+  .jqt-timeline-search-count {
+    flex-shrink: 0;
+    min-width: 20px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: tok(count-bg, #f3f4f6, jqt-row-hover-bg);
+    color: tok(text-secondary-color, #6b7280, jqt-text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+
   .vis-timeline {
     border-color: tok(border-color, #e5e7eb, jqt-border-color);
     background: tok(bg, #ffffff, jqt-surface-color);
