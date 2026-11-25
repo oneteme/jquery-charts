@@ -30,8 +30,8 @@ interface ApiSection {
 export class TimelineApiComponent {
   readonly installation = `npm install @oneteme/jquery-core @oneteme/jquery-organizer @oneteme/jquery-timeline vis-timeline vis-data
 
-// angular.json → styles
-"styles": ["node_modules/@oneteme/jquery-timeline/assets/styles/jquery-timeline-theme.scss"]`;
+// Aucune feuille de style à déclarer : le thème (et le CSS de vis-timeline) est embarqué par le composant.
+// Personnalisation : variables --jqt-timeline-* posées sur jquery-timeline (voir « Thème et variables CSS »).`;
 
   readonly sections: ApiSection[] = [
     {
