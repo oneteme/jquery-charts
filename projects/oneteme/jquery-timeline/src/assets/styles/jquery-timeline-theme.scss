@@ -1,0 +1,113 @@
+// Thème par défaut de jquery-timeline.
+//
+// Tous les styles sont portés par `jquery-timeline` (pas de fuite sur d'autres usages de vis-timeline).
+// Chaque valeur est surchargeable via une variable CSS :
+//   jquery-timeline { --jqt-timeline-item-bg: #0f766e; }
+// Les couleurs communes retombent sur les variables partagées de l'écosystème (`--jqt-border-color`,
+// `--jqt-primary-color`, ...) définies pour jquery-table : un thème posé une fois s'applique aux deux.
+//
+// Classes CSS prêtes à l'emploi, à poser via `item.className` :
+//   .error         erreur (ex. HTTP 5xx) : liseré supérieur rouge
+//   .client-error  erreur « douce » (ex. HTTP 4xx) : liseré supérieur orange
+//   .in-progress   item sans fin (ajoutée par `inProgress`) : hachures
+
+// Le thème embarque le CSS de base de vis-timeline (peerDependency) : il doit le précéder pour le surcharger.
+@import 'vis-timeline/styles/vis-timeline-graph2d';
+
+// --jqt-timeline-<nom>, puis variable partagée éventuelle, puis valeur par défaut
+@function tok($name, $default, $shared: null) {
+  @if $shared {
+    @return var(--jqt-timeline-#{$name}, var(--#{$shared}, #{$default}));
+  }
+  @return var(--jqt-timeline-#{$name}, #{$default});
+}
+
+jquery-timeline {
+  .vis-timeline {
+    border-color: tok(border-color, #e5e7eb, jqt-border-color);
+    background: tok(bg, #ffffff, jqt-surface-color);
+    color: tok(text-color, #111827, jqt-text-color);
+    font-family: inherit;
+    font-size: tok(font-size, 12px);
+  }
+
+  // Axe, grille et libellés de groupes
+  .vis-panel {
+    &.vis-bottom, &.vis-top, &.vis-center, &.vis-left, &.vis-right {
+      border-color: tok(border-color, #e5e7eb, jqt-border-color);
+    }
+  }
+  .vis-time-axis {
+    .vis-text { color: tok(text-secondary-color, #6b7280, jqt-text-secondary); }
+    .vis-grid.vis-minor, .vis-grid.vis-major { border-color: tok(grid-color, #eef0f3); }
+  }
+  .vis-labelset .vis-label {
+    color: tok(text-color, #111827, jqt-text-color);
+    border-color: tok(border-color, #e5e7eb, jqt-border-color);
+    .vis-inner { padding: 4px 8px; }
+  }
+  .vis-foreground .vis-group { border-color: tok(border-color, #e5e7eb, jqt-border-color); }
+
+  // Items
+  .vis-item {
+    cursor: pointer;
+    color: tok(item-color, #ffffff);
+    border-color: tok(item-border-color, #1e40af);
+    background-color: tok(item-bg, #1d4ed8, jqt-primary-color);
+
+    &.vis-point { color: tok(text-color, #111827, jqt-text-color); background: transparent; }
+    &.vis-dot { border-color: tok(item-bg, #1d4ed8, jqt-primary-color); }
+    &.vis-line { border-color: tok(item-bg, #1d4ed8, jqt-primary-color); }
+    &.vis-background { background-color: tok(background-item-bg, rgba(29, 78, 216, 0.08)); border: 0; }
+    &.vis-selected {
+      border-color: tok(selected-border-color, #111827);
+      box-shadow: 0 0 0 2px tok(selected-ring-color, rgba(29, 78, 216, 0.35));
+    }
+    &.vis-box { border-radius: 4px; }
+    &.vis-range { border-radius: 3px; }
+  }
+
+  // Erreurs génériques
+  .vis-item.vis-range.client-error { border-top: 4px solid tok(warning-color, #f59e0b); }
+  .vis-item.vis-range.error { border-top: 4px solid tok(error-color, #dc2626, jqt-danger-color); }
+  .vis-item.vis-dot.error { border-color: tok(error-color, #dc2626, jqt-danger-color); }
+
+  // Item en cours (sans fin)
+  .vis-item.vis-range.in-progress {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 5px,
+      tok(in-progress-stripe, rgba(255, 255, 255, 0.15)) 5px,
+      tok(in-progress-stripe, rgba(255, 255, 255, 0.15)) 10px
+    );
+  }
+
+  // Cluster
+  .vis-item.vis-cluster {
+    background-color: tok(cluster-bg, #e3f2fd);
+    border: 1px solid tok(cluster-border-color, #2196f3);
+    color: tok(cluster-color, #0d47a1);
+    font-weight: 600;
+  }
+
+  // Barres verticales : non déplaçables
+  .vis-custom-time {
+    pointer-events: none;
+    background-color: tok(custom-time-color, #1d4ed8, jqt-primary-color);
+  }
+  .vis-current-time { background-color: tok(current-time-color, #16a34a); }
+}
+
+// Le tooltip est rattaché au conteneur de la timeline par vis
+jquery-timeline .vis-tooltip {
+  background: tok(tooltip-bg, #ffffff, jqt-surface-color);
+  color: tok(tooltip-color, #111827, jqt-text-color);
+  border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: tok(font-size, 12px);
+  line-height: 1.4;
+}

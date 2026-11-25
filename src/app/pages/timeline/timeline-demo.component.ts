@@ -1,7 +1,7 @@
 import { NgIf } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { field } from '@oneteme/jquery-core';
-import { TimelineComponent, TimelineInstance, TimelineItemEvent, TimelineProvider, formatTimelineRange } from '@oneteme/jquery-timeline';
+import { TimelineComponent, TimelineInstance, TimelineItemEvent, TimelineProvider, formatTimelineRange, httpStatusClass } from '@oneteme/jquery-timeline';
 
 interface Task {
   id: number;
@@ -9,6 +9,7 @@ interface Task {
   start: Date;
   end: Date | null;
   lane: string;
+  status?: number;
 }
 
 const T0 = new Date().setHours(9, 0, 0, 0);
@@ -26,8 +27,8 @@ export class TimelineDemoComponent {
   tasks: Task[] = [
     { id: 1, label: 'Build', start: min(0), end: min(25), lane: 'ci' },
     { id: 2, label: 'Tests', start: min(25), end: min(70), lane: 'ci' },
-    { id: 3, label: 'Déploiement', start: min(70), end: min(85), lane: 'ops' },
-    { id: 4, label: 'Smoke tests', start: min(85), end: min(100), lane: 'ops' },
+    { id: 3, label: 'Déploiement', start: min(70), end: min(85), lane: 'ops', status: 500 },
+    { id: 4, label: 'Smoke tests', start: min(85), end: min(100), lane: 'ops', status: 404 },
     { id: 5, label: 'Alerte', start: min(60), end: null, lane: 'ops' },
   ];
 
@@ -39,6 +40,7 @@ export class TimelineDemoComponent {
       end: field('end'),
       content: field('label'),
       group: field('lane'),
+      className: (t: Task) => httpStatusClass(t.status),
       title: (t: Task) => `${t.label}<br>${formatTimelineRange(t.start, t.end)}`,
     },
     groups: [
