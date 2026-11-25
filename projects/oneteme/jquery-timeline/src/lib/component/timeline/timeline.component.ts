@@ -1,6 +1,6 @@
 import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding,
-  HostListener, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
+  HostListener, inject, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
@@ -18,12 +18,12 @@ import {
 import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '../../service/timeline-search';
 import { buildLegendChips, filterItemsByLegend, TimelineLegendChip } from '../../service/timeline-legend';
 import { TimelineOrganizerButtonComponent } from '../organizer-button/organizer-button.component';
+import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token';
 
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true },
 };
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
-const DEFAULT_SEARCH_PLACEHOLDER = 'Rechercher...';
 
 @Component({
   selector: 'jquery-timeline',
@@ -84,6 +84,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private customTimeIds: TimelineId[] = [];
   private resizeObserver?: ResizeObserver;
 
+  /** Textes de l'interface : défauts français surchargés par `JQTL_I18N`. */
+  readonly i18n: JqtlI18n = resolveTimelineI18n(inject(JQTL_I18N, { optional: true }));
+
   constructor(
     private readonly zone: NgZone,
     private readonly cdr: ChangeDetectorRef,
@@ -98,7 +101,15 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
 
   trackChip(_: number, chip: TimelineLegendChip): string { return chip.key; }
-  get searchPlaceholder(): string { return this.config?.search?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER; }
+  get searchPlaceholder(): string { return this.config?.search?.placeholder ?? this.i18n.searchPlaceholder; }
+
+  /** Message d'état vide ; `null` tant que les données ne sont pas fournies ou si au moins un item est affiché. */
+  get emptyMessage(): string | null {
+    if (this.data == null) return null;
+    if (this.allItems.length === 0) return this.config?.labels?.empty ?? this.i18n.emptyState;
+    if (this.searchedItems.length === 0) return this.config?.labels?.noResults ?? this.i18n.noResults;
+    return null;
+  }
 
   ngAfterViewInit(): void {
     this.applyInitialQuery();

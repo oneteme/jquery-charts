@@ -97,6 +97,13 @@ jquery-timeline {
     text-align: center;
   }
 
+  .jqt-timeline-empty {
+    padding: 12px 0;
+    color: tok(text-muted-color, #9ca3af, jqt-text-muted);
+    font-size: tok(font-size, 13px);
+    text-align: center;
+  }
+
   .jqt-timeline-toolbar-right {
     flex: 0 0 auto;
     display: flex;

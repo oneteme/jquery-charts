@@ -15,12 +15,12 @@
         (input)="onSearchInput($any($event.target).value)"
         (keydown.escape)="clearSearch()"
       />
-      <button *ngIf="searchQuery" type="button" class="jqt-timeline-search-clear" (click)="clearSearch()">×</button>
+      <button *ngIf="searchQuery" type="button" class="jqt-timeline-search-clear" [attr.aria-label]="i18n.searchClear" [title]="i18n.searchClear" (click)="clearSearch()">×</button>
       <span class="jqt-timeline-search-count">{{ matchedCount }}</span>
     </div>
   </div>
   <div class="jqt-timeline-toolbar-right" *ngIf="showLegend || showOrganizer">
-    <div class="jqt-timeline-legend" role="group" *ngIf="showLegend">
+    <div class="jqt-timeline-legend" role="group" [attr.aria-label]="i18n.legendLabel" *ngIf="showLegend">
       <button
         *ngFor="let chip of legendChips; trackBy: trackChip"
         type="button"
@@ -42,4 +42,5 @@
     </timeline-organizer-button>
   </div>
 </div>
+<div class="jqt-timeline-empty" role="status" *ngIf="emptyMessage as message">{{ message }}</div>
 <div #host class="jqt-timeline-host"></div>

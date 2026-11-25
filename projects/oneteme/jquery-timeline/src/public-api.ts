@@ -3,6 +3,7 @@
  */
 
 export * from './lib/model/jquery-timeline.model';
+export * from './lib/jqtl-i18n.token';
 export * from './lib/service/timeline-mapper';
 export * from './lib/service/timeline-groups';
 export * from './lib/service/timeline-format';

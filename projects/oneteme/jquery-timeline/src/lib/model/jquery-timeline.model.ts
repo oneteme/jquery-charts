@@ -146,6 +146,15 @@ export interface TimelineProvider<T = any> {
   options?: TimelineOptions;
   /** Hauteur CSS du composant (ex. `'400px'`). Par défaut : hauteur de son contenu. */
   height?: string;
+  /** Textes propres à cette timeline, prioritaires sur `JQTL_I18N`. */
+  labels?: TimelineLabels;
+}
+
+export interface TimelineLabels {
+  /** Message quand aucune donnée n'est fournie. */
+  empty?: string;
+  /** Message quand la recherche ou la légende ne laisse aucun item. */
+  noResults?: string;
 }
 
 /** Événement émis sur un item de la timeline. */
