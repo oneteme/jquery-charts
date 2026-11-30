@@ -804,6 +804,11 @@
   white-space: nowrap;
 }
 
+.group-key-label.group-key-empty {
+  font-style: italic;
+  opacity: .65;
+}
+
 .group-count-badge {
   flex-shrink: 0;
   font-size: 11px;

@@ -218,7 +218,7 @@
           <td mat-cell *matCellDef="let row" [attr.colspan]="renderedColumns.length" class="group-header-cell">
             <div class="group-header-label">
               <span class="group-chevron" [class.collapsed]="isGroupCollapsed(row[_ROW_GROUP_KEY])" *ngIf="isNormalGroupRow(row)">›</span>
-              <span *ngIf="isNormalGroupRow(row)" class="group-key-label">{{ row[_ROW_GROUP_KEY] }}</span>
+              <span *ngIf="isNormalGroupRow(row)" class="group-key-label" [class.group-key-empty]="row[_ROW_GROUP_KEY] === ''">{{ row[_ROW_GROUP_KEY] === '' ? i18n.groupEmpty : row[_ROW_GROUP_KEY] }}</span>
               <span *ngIf="isGroupRowLoading(row)" class="lazy-skeleton group-lazy-key-skeleton"></span>
               <button *ngIf="isGroupRowError(row)" type="button" class="lazy-error-btn" (click)="retryGroupByColumn($event)" [title]="i18n.lazyErrorTitle">
                 <span class="lazy-error-icon">⚠</span>

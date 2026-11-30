@@ -338,6 +338,9 @@ pagination: {
 ```
 
 Comportements inclus :
+- Les groupes portent la valeur **affichée** de la colonne (`value`), jamais sa valeur de tri (`sortValue`) ; les lignes sans valeur forment un groupe « (vide) » (`i18n.groupEmpty`)
+- Ordre des groupes cohérent avec le tri des colonnes : insensible à la casse et aux accents, numérique (`lot 2` avant `lot 10`)
+- Regroupement calculé en un passage, mis en cache tant que les lignes ne changent pas ; les lignes d'un groupe ne sont triées qu'à son ouverture
 - Groupes pliables/dépliables individuellement
 - Pagination indépendante par groupe
 - Tri des entêtes de groupe (asc / desc)

@@ -56,6 +56,8 @@ export interface JqtI18n {
   groupRowsPerGroup: string;
   /** Option "Toutes" (afficher toutes les lignes sans pagination de groupe). */
   groupShowAll: string;
+  /** Libellé de l'en-tête du groupe des lignes sans valeur pour la colonne de regroupement. */
+  groupEmpty: string;
   /** Message quand le groupe dépasse le nombre maximal autorisé. Reçoit le nombre de groupes. */
   groupTooMany: (count: number) => string;
   /** Label du bouton de réessai pour une colonne lazy en erreur. */
@@ -124,6 +126,7 @@ export const JQT_I18N_DEFAULTS: JqtI18n = {
   groupSortCountDesc: 'Plus de lignes d\'abord',
   groupRowsPerGroup: 'Lignes par groupe :',
   groupShowAll: 'Toutes',
+  groupEmpty: '(vide)',
   groupTooMany: (count) => `⚠ Trop de groupes (${count}) — affinez les données ou choisissez une autre colonne`,
   lazyRetry: 'Réessayer',
   lazyErrorTitle: 'Erreur de chargement — cliquer pour réessayer',

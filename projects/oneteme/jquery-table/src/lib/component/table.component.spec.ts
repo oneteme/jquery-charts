@@ -553,6 +553,25 @@ describe('TableComponent', () => {
       expect(t.groupLabels()).toEqual(['Alpha']);
     });
 
+    it('regroupe sur la valeur affichée, trie les groupes numériquement et libelle le groupe vide', async () => {
+      const rows = [
+        { id: 1, name: 'a', team: 'lot 10', status: 'OK', score: 1, when: new Date(2026, 0, 1) },
+        { id: 2, name: 'b', team: 'lot 2', status: 'OK', score: 2, when: new Date(2026, 0, 2) },
+        { id: 3, name: 'c', team: '', status: 'OK', score: 3, when: new Date(2026, 0, 3) },
+        { id: 4, name: 'd', team: 'lot 2', status: 'OK', score: 4, when: new Date(2026, 0, 4) },
+      ] as Row[];
+      const columns: TableColumnProvider<Row>[] = [
+        { key: 'name', header: 'Nom' },
+        { key: 'team', header: 'Équipe', value: r => r.team, sortValue: r => 1000 + r.id },
+      ];
+      const t = setup({ data: rows, columns });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+      expect(t.groupLabels()).toEqual(['(vide)', 'lot 2', 'lot 10']);
+      expect(t.count('.group-key-empty')).toBe(1);
+    });
+
     it('protège le navigateur quand le nombre de groupes est trop élevé', async () => {
       const t = setup({ data: makeRows(600).map((r, i) => ({ ...r, team: `team-${i}` })) });
       await t.settle();

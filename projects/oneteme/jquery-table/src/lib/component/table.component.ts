@@ -2641,7 +2641,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
     const members = new Map<string, number[]>();
     for (let i = 0; i < rows.length; i++) {
-      const value = String(this.getLazyAwareValue(groupKey, rows[i]) ?? '');
+      const value = this._groupLabelOf(groupColumn, groupKey, rows[i]);
       const list = members.get(value);
       if (list) list.push(i);
       else members.set(value, [i]);
@@ -2653,6 +2653,12 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     };
   }
 
+  /** Libellé de groupe : la valeur affichée dans la cellule, pas la valeur de tri (un timestamp par exemple). */
+  private _groupLabelOf(column: TableColumnProvider<T> | undefined, groupKey: string, row: T): string {
+    const raw = column?.value ? column.value(row, 0) : (row as any)?.[groupKey];
+    return String(normalizeCellValue(raw));
+  }
+
   /** Seules les clés distinctes sont triées, jamais les lignes. */
   private _groupOrder(cache: GroupByCache<T>): string[] {
     const by = this._groupBy.groupSortBy;
@@ -2660,7 +2666,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (cache.order && cache.orderBy === by && cache.orderDir === dir) return cache.order;
 
     const sign = dir === 'desc' ? -1 : 1;
-    const collator = TableComponent._groupKeyCollator;
+    const collator = TableComponent._collator;
     const keys = [...cache.members.keys()];
     if (by === 'count') {
       keys.sort((a, b) => sign * (cache.members.get(a)!.length - cache.members.get(b)!.length) || collator.compare(a, b));
@@ -2702,7 +2708,6 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     return order.sort((a, b) => sign * this._compareSortValues(values[a], values[b]));
   }
 
-  private static readonly _groupKeyCollator = new Intl.Collator();
   private static readonly _collator = new Intl.Collator('fr', { sensitivity: 'accent', numeric: true });
 
   private _compareSortValues(left: unknown, right: unknown): number {
