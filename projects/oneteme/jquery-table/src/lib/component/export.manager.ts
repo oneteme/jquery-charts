@@ -26,9 +26,9 @@ export class ExportManager<T> {
     const lines = rows.map((row, idx) => {
       if (cfg.transform) {
         const t = cfg.transform(row);
-        return columns.map(c => this._csvEscape(String(t[c.key] ?? ''))).join(',');
+        return columns.map(c => this._csvEscape(t[c.key])).join(',');
       }
-      return columns.map(c => this._csvEscape(String(this.resolveCellValue(c, row, idx) ?? ''))).join(',');
+      return columns.map(c => this._csvEscape(this.resolveCellValue(c, row, idx))).join(',');
     });
 
     // BOM UTF-8 pour une ouverture correcte sous Excel
@@ -41,10 +41,16 @@ export class ExportManager<T> {
     URL.revokeObjectURL(url);
   }
 
-  private _csvEscape(value: string): string {
-    if (value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')) {
-      return '"' + value.replaceAll('"', '""') + '"';
+  /**
+   * Les textes pouvant être interprétés comme une formule par un tableur (`=`, `+`, `-`, `@`, tabulation, retour chariot)
+   * sont préfixés d'une apostrophe (injection CSV) ; les nombres ne sont jamais modifiés.
+   */
+  private _csvEscape(value: unknown): string {
+    let text = value == null ? '' : String(value);
+    if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    if (text.includes(',') || text.includes('"') || text.includes('\n') || text.includes('\r')) {
+      return '"' + text.replaceAll('"', '""') + '"';
     }
-    return value;
+    return text;
   }
 }

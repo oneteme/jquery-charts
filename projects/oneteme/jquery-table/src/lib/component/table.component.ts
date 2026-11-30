@@ -14,8 +14,9 @@ import { sanitizeSvgMarkup } from '@oneteme/jquery-core';
 import { defer, Subject, Subscription, take, takeUntil } from 'rxjs';
 import { TableColumnProvider, TableExportConfig, TablePreferencesConfig, TableProvider, TableViewConfig } from '../jquery-table.model';
 import { JqtI18n, JQT_I18N, JQT_I18N_DEFAULTS } from '../jqt-i18n.token';
+import { provideOrganizerI18nFromJqt } from '../jqt-organizer-i18n';
 import { JqtCellDefDirective } from '../directive/jqt-cell-def.directive';
-import { SliceConfig, SlicePanelComponent, OrganizerFacade, GroupByManager, OrganizerConfig, OrganizerButtonEvent, OrganizerState, OrganizerIconFontSet } from '@oneteme/jquery-organizer';
+import { SliceConfig, SlicePanelComponent, OrganizerFacade, GroupByManager, OrganizerConfig, OrganizerButtonEvent, OrganizerState, OrganizerIconFontSet, ORGANIZER_I18N } from '@oneteme/jquery-organizer';
 import { getFrenchPaginatorIntl, humanizeKey, normalizeCellValue } from './table.utils';
 import { buildColumnLookup, findMatchRanges, foldText, getSearchHighlight, matchesSearch, parseSearchQuery, SearchTerm } from './table.search';
 import { TablePreferencesManager } from './table-preferences.manager';
@@ -70,7 +71,10 @@ interface OrganizerViewOptions {
   templateUrl: './table.component.html',
   styleUrls: ['./table.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [{ provide: MatPaginatorIntl, useFactory: getFrenchPaginatorIntl }],
+  providers: [
+    { provide: MatPaginatorIntl, useFactory: getFrenchPaginatorIntl },
+    { provide: ORGANIZER_I18N, useFactory: provideOrganizerI18nFromJqt },
+  ],
 })
 export class TableComponent<T = any> implements OnChanges, AfterContentInit, AfterViewInit, AfterViewChecked, OnDestroy {
   @HostBinding('class.visual-fullscreen') _isFullscreen = false;
@@ -2076,6 +2080,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       fields: this.resolvedConfig.columns ?? [],
       sliceConfigs: this.resolvedConfig.slices ?? [],
       defaultGroupBy: this.resolvedConfig.defaultGroupBy,
+      noneLabel: this.i18n.viewNoneSelected,
     });
 
     if (!pendingPrefs && !this._defaultGroupByApplied && !this._organizer.groupBy.userCustomized && this._organizer.groupBy.activeKey != null) {

@@ -4,6 +4,8 @@ import { EMPTY_CATEGORY_KEY, EMPTY_CATEGORY_LABEL, SliceCategory } from './slice
 export interface CategoryDisplayOptions {
   formatLabel?: (raw: string) => string;
   compareKeys?: (a: string, b: string) => number;
+  /** Libellé de la catégorie des valeurs vides ; « Vide » par défaut. */
+  emptyLabel?: string;
 }
 
 /**
@@ -37,7 +39,7 @@ export function buildCategoriesFromRows<T>(
   if (empty > 0) {
     categories.push({
       key: EMPTY_CATEGORY_KEY,
-      label: EMPTY_CATEGORY_LABEL,
+      label: options.emptyLabel ?? EMPTY_CATEGORY_LABEL,
       count: empty,
       filter: (row: T) => {
         const value = getValue(row);

@@ -319,6 +319,10 @@ describe('OrganizerFacade', () => {
 
       facade.updateHiddenStaticKeys(new Set());
       expect(facade.sliceBy.activeLabel).toBe('2 actifs');
+
+      const localized = setup({ sliceConfigs: [{ title: 'Statut', columnKey: 'status' }], activeCountLabel: n => `${n} active` }).facade;
+      localized.onDynamicSliceKeysChange(['name']);
+      expect(localized.sliceBy.activeLabel).toBe('2 active');
     });
   });
 

@@ -139,7 +139,6 @@ export interface OrganizerConfig {
   chartTypes?: OrganizerChartType[];     // Types proposés par le renderer hôte (`submenu` les regroupe, ex: Courbes et aires)
 
   // Callbacks
-  onFetchFieldData?: (fieldId: string) => Promise<any[]>;
   onFetchSliceData?: (filterKey: string) => Observable<any[]> | Promise<any[]>;
   remapSliceSelection?: (selectedKeys: string[], previousKeys: string[], nextKeys: string[]) => string[] | null;
   onSliceClick?: () => void;
@@ -170,8 +169,6 @@ export interface OrganizerConfig {
   buttonLabel?: string;
   buttonIcon?: string;                   // Icône Material
   showButtonIcon?: boolean;
-  menuPosition?: 'above' | 'below';
-  menuClass?: string;
 
   switchView?: {
     currentView: 'chart' | 'table';
@@ -303,6 +300,31 @@ Changer la variante X d'un même axe (ex. jour → heure) peut rendre les valeur
 - il renvoie `null` si la sélection ne peut pas être conservée : la sélection des tranches est alors vidée (le parent reçoit `selectedSlices: []`).
 
 Sans `remapSliceSelection`, un changement d'axe X vide les tranches sélectionnées : le parent reçoit `selectedSlices: []` et `sliceStateChange` émet `null`.
+
+### Libellés (i18n)
+
+Tous les libellés du menu et du panneau de filtres sont en français par défaut. Fournissez `ORGANIZER_I18N` (partiel : seules les clés données sont remplacées) pour les traduire ou les adapter :
+
+```typescript
+import { ORGANIZER_I18N } from '@oneteme/jquery-organizer';
+
+providers: [{
+  provide: ORGANIZER_I18N,
+  useValue: {
+    customizeView: 'Customize view',
+    menuType: 'Type',
+    menuGroupBy: 'Group by',
+    selectedCount: (n: number) => `${n} selected`,
+    removeFilter: (title: string) => `Remove filter ${title}`,
+  },
+}]
+```
+
+Clés disponibles : voir `OrganizerI18n` (`customizeView`, `menuType`, `menuFields`, `menuGroupBy`, `menuSliceBy`, `menuTemplate`, `axisX`, `axisY`, `stack`, `actions`, `copy`, `fullscreen`, `export`, `preferences…`, `resetView`, `viewTable`, `viewChart`, `selectedCount`, `filterPanelTitle`, `emptyCategory`…). `OrganizerPanelConfig.activeCountLabel` localise le libellé « N actifs » de la façade. Dans `jquery-table`, les libellés déjà présents dans `JQT_I18N` (`viewMenuFields`, `viewMenuGroupBy`, `viewMenuSliceBy`, `exportButtonLabel`, `preferences*`, `expand/collapseFilterTitle`, `filter*`) sont repris automatiquement.
+
+### Accessibilité et clavier
+
+Les entrées des sous-menus exposent `role="menuitemradio"` / `menuitemcheckbox` avec `aria-checked`. À l'ouverture d'un sous-menu, le focus va à la première entrée active ; ↑ ↓ Début Fin parcourent les entrées, Échap et ← referment le sous-menu.
 
 ---
 

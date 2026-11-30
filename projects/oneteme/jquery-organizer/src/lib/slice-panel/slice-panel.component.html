@@ -34,7 +34,7 @@
             *ngIf="isSliceDynamic(si)"
             type="button"
             class="slice-remove-btn"
-            [attr.aria-label]="'Supprimer le filtre ' + (slice.title || i18n.filterBlockDefaultTitle)"
+            [attr.aria-label]="i18n.removeFilter(slice.title || i18n.filterBlockDefaultTitle)"
             (click)="removeDynamicSlice(si)"
           >×</button>
         </div>

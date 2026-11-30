@@ -6,14 +6,7 @@ import { sanitizeSvgMarkup } from '@oneteme/jquery-core';
 import { SliceCategory, SliceColumnDef, SliceConfig } from './slice-panel.model';
 import type { OrganizerIconFontSet } from '../models/organizer-config.interface';
 import { buildCategoriesFromRows, CategoryDisplayOptions } from './slice-categories';
-
-const I18N = {
-  expandFilterTitle: 'Déplier le filtre',
-  collapseFilterTitle: 'Replier le filtre',
-  filterPanelTitle: (count: number) => count > 1 ? 'Filtres' : 'Filtre',
-  filterBlockDefaultTitle: 'Filtrer',
-  filterEmptyState: 'Aucune donnée',
-};
+import { ORGANIZER_I18N, OrganizerI18n, resolveOrganizerI18n } from '../organizer-i18n.token';
 
 export type SlicePanelFilters = Record<string, string[]>;
 
@@ -49,7 +42,7 @@ export class SlicePanelComponent<T = any> implements OnChanges, OnInit {
   private _sanitizer = inject(DomSanitizer);
   private readonly _svgHtmlCache = new Map<string, SafeHtml>();
 
-  readonly i18n = I18N;
+  readonly i18n: OrganizerI18n = resolveOrganizerI18n(inject(ORGANIZER_I18N, { optional: true }));
 
   isCollapsed = false;
 
@@ -112,12 +105,6 @@ export class SlicePanelComponent<T = any> implements OnChanges, OnInit {
 
   get staticSliceCount(): number {
     return (this.sliceConfigs || []).length;
-  }
-
-  get staticSlicesForMenu(): Array<{ key: string; title: string }> {
-    return (this.sliceConfigs || [])
-      .filter((s) => !!s.columnKey)
-      .map((s) => ({ key: s.columnKey!, title: s.title || s.columnKey! }));
   }
 
   get activeDynamicSliceColumns(): SliceColumnDef<T>[] {
@@ -194,10 +181,6 @@ export class SlicePanelComponent<T = any> implements OnChanges, OnInit {
     if (!colDef?.lazy) return false;
     const status = this.lazyStatus.get(key) ?? 'idle';
     return status === 'loading' || status === 'idle';
-  }
-
-  isStaticSliceVisible(_columnKey: string): boolean {
-    return true;
   }
 
   getSliceIcon(slice: SliceConfig<T>): string | undefined {
@@ -357,18 +340,23 @@ export class SlicePanelComponent<T = any> implements OnChanges, OnInit {
       })
     );
 
-    const pred = (row: T): boolean =>
-      slices.every((slice, sliceIndex) => {
-        const activeKeys = activeKeysBySlice.get(sliceIndex);
-        if (!activeKeys || activeKeys.size === 0) return true;
-        if (!slice.categories || slice.categories.length === 0) return true;
-        return [...activeKeys].some((key) => {
-          const category = (slice.categories || []).find((c) => c.key === key);
-          if (!category) return false;
-          if (!category?.filter) return true;
-          return category.filter(row);
-        });
-      });
+    // Les filtres des catégories actives sont résolus une seule fois : le prédicat est ensuite appelé pour chaque ligne.
+    const constraints: Array<Array<(row: T) => boolean>> = [];
+    slices.forEach((slice, sliceIndex) => {
+      const activeKeys = activeKeysBySlice.get(sliceIndex);
+      if (!activeKeys || activeKeys.size === 0 || !slice.categories?.length) return;
+      const byKey = new Map(slice.categories.map(c => [c.key, c] as const));
+      const matchers: Array<(row: T) => boolean> = [];
+      for (const key of activeKeys) {
+        const category = byKey.get(key);
+        if (!category) continue;
+        if (!category.filter) return;
+        matchers.push(category.filter);
+      }
+      constraints.push(matchers);
+    });
+
+    const pred = (row: T): boolean => constraints.every(matchers => matchers.some(match => match(row)));
     this.filterChange.emit(pred);
   }
 
@@ -416,7 +404,7 @@ export class SlicePanelComponent<T = any> implements OnChanges, OnInit {
   }
 
   private _categoriesOf(columnKey: string, display?: CategoryDisplayOptions): SliceCategory<T>[] {
-    return buildCategoriesFromRows(this.data, row => this._getLazyAwareValue(columnKey, row), display);
+    return buildCategoriesFromRows(this.data, row => this._getLazyAwareValue(columnKey, row), { ...display, emptyLabel: this.i18n.emptyCategory });
   }
 
   private _columnsRef?: SliceColumnDef<T>[];

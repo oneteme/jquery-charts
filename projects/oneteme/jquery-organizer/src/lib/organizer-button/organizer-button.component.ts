@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, ViewChild, ViewEncapsulation, inject } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy, OnDestroy, ViewChild, ViewEncapsulation, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { sanitizeSvgMarkup } from '@oneteme/jquery-core';
 import { CommonModule } from '@angular/common';
@@ -6,13 +6,15 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatDividerModule } from '@angular/material/divider';
-import { Subject, Subscription, combineLatest, from, isObservable } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
+import { Subject, Subscription, forkJoin, from, isObservable } from 'rxjs';
+import { defaultIfEmpty, take, takeUntil } from 'rxjs/operators';
 
 import { OrganizerChartType, OrganizerConfig, OrganizerButtonEvent, OrganizerSliceState, OrganizerState, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField } from '../models';
 import { createMenuEntriesMemo, normalizeOrganizerState, OrganizerMenuEntry, resolveMatchingTemplateId } from '../models/organizer-utils';
 import { buildCategoriesFromRows } from '../slice-panel/slice-categories';
 import { TemplateManager } from './template-manager.utility';
+import { ORGANIZER_I18N, OrganizerI18n, resolveOrganizerI18n } from '../organizer-i18n.token';
+import { OrganizerMenuNavDirective } from './organizer-menu-nav.directive';
 
 /** Demande de remappage des sélections de slices lors d'un changement de variante de l'axe X. */
 interface SliceRemapRequest {
@@ -23,7 +25,7 @@ interface SliceRemapRequest {
 
 @Component({
   standalone: true,
-  imports: [ CommonModule, MatButtonModule, MatIconModule, MatMenuModule, MatDividerModule ],
+  imports: [ CommonModule, MatButtonModule, MatIconModule, MatMenuModule, MatDividerModule, OrganizerMenuNavDirective ],
   selector: 'organizer-button',
   templateUrl: './organizer-button.component.html',
   styleUrls: ['./organizer-button.component.scss'],
@@ -39,9 +41,6 @@ export class OrganizerButtonComponent implements OnDestroy {
   @Output() viewChange = new EventEmitter<OrganizerButtonEvent>();
   @Output() sliceStateChange = new EventEmitter<OrganizerSliceState | null>();
 
-  loadingFieldId?: string;
-
-  private fieldDataCache = new Map<string, any[]>();
   private destroy$ = new Subject<void>();
   private destroyed = false;
   private sliceRequestId = 0;
@@ -51,7 +50,7 @@ export class OrganizerButtonComponent implements OnDestroy {
 
   @ViewChild('mainMenuTrigger') mainMenuTrigger?: MatMenuTrigger;
 
-  constructor(private cdr: ChangeDetectorRef) {}
+  readonly i18n: OrganizerI18n = resolveOrganizerI18n(inject(ORGANIZER_I18N, { optional: true }));
 
   private readonly groupMenu = createMenuEntriesMemo<OrganizerViewGroup>();
   private readonly sliceMenu = createMenuEntriesMemo<OrganizerViewSlice>();
@@ -170,6 +169,7 @@ export class OrganizerButtonComponent implements OnDestroy {
       });
       return;
     }
+    this.cancelSliceRequest();
     this.emitChange('xSelected', { ...update, selectedSlices: [] });
     if (selectedSlices.length) {
       this.sliceStateChange.emit(null);
@@ -270,7 +270,7 @@ export class OrganizerButtonComponent implements OnDestroy {
     if (!template) return;
 
     const newState = TemplateManager.applyTemplate(template, this.state, this.config);
-    this.emitChange('templateSelected', newState);
+    this.emitChange('templateSelected', newState, true);
     this.syncSliceState(newState.selectedSlices);
   }
 
@@ -294,6 +294,7 @@ export class OrganizerButtonComponent implements OnDestroy {
     }
 
     if (updated.length === 0 || !sliceId || !this.config.onFetchSliceData) {
+      this.cancelSliceRequest();
       this.sliceStateChange.emit(null);
       this.emitChange('sliceSelected', { selectedSlices: updated });
       return;
@@ -304,11 +305,16 @@ export class OrganizerButtonComponent implements OnDestroy {
     });
   }
 
-  private syncSliceState(selectedSlices: string[] | undefined, onLoaded?: () => void, remap?: SliceRemapRequest): void {
-    // Une nouvelle demande annule la précédente : seule la réponse la plus récente est prise en compte.
-    const requestId = ++this.sliceRequestId;
+  /** Invalide la requête de slices en cours : sa réponse tardive ne doit ni rouvrir le panneau ni ré-émettre l'ancienne sélection. */
+  private cancelSliceRequest(): number {
     this.sliceSubscription?.unsubscribe();
     this.sliceSubscription = undefined;
+    return ++this.sliceRequestId;
+  }
+
+  private syncSliceState(selectedSlices: string[] | undefined, onLoaded?: () => void, remap?: SliceRemapRequest): void {
+    // Une nouvelle demande annule la précédente : seule la réponse la plus récente est prise en compte.
+    const requestId = this.cancelSliceRequest();
 
     const onFetchSliceData = this.config.onFetchSliceData;
     const slices = (selectedSlices ?? [])
@@ -321,11 +327,13 @@ export class OrganizerButtonComponent implements OnDestroy {
       return;
     }
 
+    // Première valeur de chaque requête : un flux qui se complète sans valeur donne une liste vide
+    // et un flux qui émet plusieurs fois ne déclenche pas plusieurs rechargements.
     const requests = slices.map(s => {
       const response = onFetchSliceData(s.id);
-      return isObservable(response) ? response : from(response);
+      return (isObservable(response) ? response : from(response)).pipe(take(1), defaultIfEmpty([] as any[]));
     });
-    const result = combineLatest(requests);
+    const result = forkJoin(requests);
     const handleData = (results: any[][]) => {
       if (this.destroyed || requestId !== this.sliceRequestId) return;
       const nextKeys = results.map((rows, i) => buildCategoriesFromRows(rows, row => row?.[slices[i].id]).map(c => c.key));
@@ -347,7 +355,7 @@ export class OrganizerButtonComponent implements OnDestroy {
           columnKey: s.id,
           ...(s.formatLabel ? { formatLabel: s.formatLabel } : {}),
           ...(s.compareKeys ? { compareKeys: s.compareKeys } : {}),
-          ...(single ? {} : { categories: buildCategoriesFromRows(results[i], row => row?.[s.id], s) })
+          ...(single ? {} : { categories: buildCategoriesFromRows(results[i], row => row?.[s.id], { ...s, emptyLabel: this.i18n.emptyCategory }) })
         })),
         tasks: results.flat(),
         filterApplied: false,  // Panel vient d'être ouvert, pas de filtre sélectionné encore
@@ -372,28 +380,6 @@ export class OrganizerButtonComponent implements OnDestroy {
     if (!remapSelection) return undefined;
     const remapped = slices.map((s, i) => remapSelection(selectedKeys[i] ?? [], this.sliceSourceKeys.get(s.id) ?? [], nextKeys[i]));
     return remapped.every((keys): keys is string[] => keys !== null) ? remapped : undefined;
-  }
-
-
-  async loadFieldData(fieldId: string): Promise<void> {
-    if (this.fieldDataCache.has(fieldId)) return;
-    if (!this.config.onFetchFieldData) return;
-
-    const field = this.config.fields?.find(f => f.id === fieldId);
-    if (!field) return;
-
-    this.loadingFieldId = fieldId;
-    this.cdr.markForCheck();
-
-    try {
-      const data = await this.config.onFetchFieldData(fieldId);
-      this.fieldDataCache.set(fieldId, data);
-    } catch (error) {
-      console.error('[OrganizerButton] Field data loading failed', error);
-    } finally {
-      this.loadingFieldId = undefined;
-      this.cdr.markForCheck();
-    }
   }
 
   onExport(): void {
@@ -445,7 +431,7 @@ export class OrganizerButtonComponent implements OnDestroy {
 
   actionsLabel(): string {
     if (this.config.actions?.label) return this.config.actions.label;
-    return this.isCopyActionVisible() && this.isFullscreenActionVisible() ? 'Actions' : 'Action';
+    return this.isCopyActionVisible() && this.isFullscreenActionVisible() ? this.i18n.actions : this.i18n.action;
   }
 
   onCopyVisual(): void {
@@ -487,6 +473,11 @@ export class OrganizerButtonComponent implements OnDestroy {
   }
 
   onReset(): void {
+    const hadSlices = !!this.state?.selectedSlices?.length;
+    this.cancelSliceRequest();
+    if (hadSlices) {
+      this.sliceStateChange.emit(null);
+    }
     const visibleFields = this.config.fields
       ?.filter(field => field.visible !== false)
       .map(field => field.id);
@@ -547,7 +538,7 @@ export class OrganizerButtonComponent implements OnDestroy {
     if (ids.length === 1) {
       return this.config.slices?.find(s => s.id === ids[0])?.label ?? ids[0];
     }
-    return `${ids.length} sélectionnés`;
+    return this.i18n.selectedCount(ids.length);
   }
 
   activeTemplateLabel(): string {
@@ -598,9 +589,9 @@ export class OrganizerButtonComponent implements OnDestroy {
     return this.state?.selectedChartType === chartType;
   }
 
-  private emitChange(type: OrganizerButtonEvent['type'], stateUpdate: Partial<OrganizerState> | OrganizerState): void {
-    const isFullState = 'selectedX' in stateUpdate && 'selectedTemplate' in stateUpdate;
-    const rawState = isFullState ? (stateUpdate as OrganizerState) : { ...this.state, ...stateUpdate };
+  /** `fullState` : `stateUpdate` remplace l'état courant au lieu d'être fusionné avec lui. */
+  private emitChange(type: OrganizerButtonEvent['type'], stateUpdate: Partial<OrganizerState> | OrganizerState, fullState = false): void {
+    const rawState = fullState ? (stateUpdate as OrganizerState) : { ...this.state, ...stateUpdate };
     const normalizedState = normalizeOrganizerState(rawState, this.config);
     const event: OrganizerButtonEvent = {
       type,
