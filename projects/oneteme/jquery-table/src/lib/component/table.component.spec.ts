@@ -560,6 +560,64 @@ describe('TableComponent', () => {
       await t.settle();
       expect(t.count('.group-header-too-many')).toBe(1);
     });
+
+    it('ne recalcule pas les groupes quand seul l\'ordre ou la taille de page des groupes change', async () => {
+      let teamReads = 0;
+      const columns: TableColumnProvider<Row>[] = baseColumns().map(c => c.key === 'team' ? { ...c, value: (r: Row) => { teamReads++; return r.team; } } : c);
+      const t = setup({ columns });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+      const afterGrouping = teamReads;
+      expect(afterGrouping).toBeGreaterThanOrEqual(12);
+
+      t.table().onGroupSortToggle('desc');
+      await t.settle();
+      t.table().onGroupSortByChange('count');
+      await t.settle();
+      t.table().onGroupPageSizeChange(5);
+      await t.settle();
+      expect(t.groupLabels()).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(teamReads).toBe(afterGrouping);
+
+      t.host.data = makeRows(6);
+      await t.settle();
+      expect(teamReads).toBeGreaterThan(afterGrouping);
+      expect(Array.from(t.root().querySelectorAll('.group-count-badge')).map(b => b.textContent?.trim())).toEqual(['2', '2', '2']);
+    });
+
+    it('ne trie que les groupes ouverts, une seule fois, et refait le tri quand il change', async () => {
+      let sortReads = 0;
+      const columns: TableColumnProvider<Row>[] = [
+        { key: 'name', header: 'Nom' },
+        { key: 'team', header: 'Équipe' },
+        { key: 'score', header: 'Score', sortValue: (r: Row) => { sortReads++; return r.score; } },
+      ];
+      const t = setup({ columns });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+
+      t.sortBy('score');
+      await t.settle();
+      expect(sortReads).toBe(0);
+
+      (t.root().querySelector('tr.group-header-row') as HTMLElement).click();
+      await t.settle();
+      expect(t.cells('name')).toEqual(['item-10', 'item-01']);
+      expect(sortReads).toBe(4);
+
+      (t.root().querySelectorAll('tr.group-header-row')[1] as HTMLElement).click();
+      await t.settle();
+      (t.root().querySelector('tr.group-header-row') as HTMLElement).click();
+      await t.settle();
+      expect(t.cells('name')).toEqual(['item-10', 'item-01']);
+      expect(sortReads).toBe(8);
+
+      t.sortBy('score');
+      await t.settle();
+      expect(t.cells('name')).toEqual(['item-07', 'item-04']);
+    });
   });
 
   describe('Slice by', () => {

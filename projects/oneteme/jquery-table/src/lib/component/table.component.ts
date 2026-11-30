@@ -30,16 +30,25 @@ import {
 import { OrganizerButtonWrapperComponent } from './organizer-button/organizer-button.component';
 import { cloneSerializable, containsFunction, FullscreenManager, VisualCopyFeedbackConfig, VisualSnapshot, VisualSnapshotApplyResult, VisualSnapshotDraft, VisualSnapshotStorage } from '@oneteme/jquery-core';
 
-/** Cache interne du groupement — invalidé dès que les données, la clé ou les paramètres de tri changent. */
+/**
+ * Cache interne du groupement, en trois niveaux indépendants pour qu'un changement de tri ne refasse que le nécessaire :
+ * appartenance aux groupes (lignes, clé), ordre des groupes (`orderBy`/`orderDir`) et tri intra-groupe (`sortActive`/`sortDir`).
+ */
 interface GroupByCache<T> {
   rows: T[];
   key: string;
-  sortOrder: 'asc' | 'desc';
-  sortBy: 'key' | 'count';
+  groupColumn: TableColumnProvider<T> | undefined;
+  lazyStatus: Map<string, 'idle' | 'loading' | 'loaded' | 'error'>;
+  /** Index (dans `rows`) des lignes de chaque groupe, dans l'ordre d'origine. */
+  members: Map<string, number[]>;
+  order: string[] | null;
+  orderBy: 'key' | 'count';
+  orderDir: 'asc' | 'desc';
+  /** Index triés d'un groupe, calculés au premier affichage : un groupe replié n'est jamais trié. */
+  sorted: Map<string, number[]>;
   sortActive: string;
   sortDir: string;
-  order: string[];
-  map: Map<string, T[]>;
+  sortColumn: TableColumnProvider<T> | undefined;
 }
 
 interface TableSortState {
@@ -365,6 +374,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    this._groupCache = null; // des lignes ont pu être modifiées sur place
     const dataChanged = !!(changes['data'] || changes['dataSource']);
     if (dataChanged) this._onNewData();
     if (changes['lazyError']) this._applyLazyError();
@@ -2213,8 +2223,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       // En mode groupBy, projectRows gère tout le tri internement — pas de sort global inutile
       this._allFilteredRows = categoryRows;
     } else {
-      const compareFn = this._buildSortComparator(categoryRows);
-      this._allFilteredRows = compareFn ? [...categoryRows].sort(compareFn) : categoryRows;
+      this._allFilteredRows = this._sortRows(categoryRows, this._effectiveSort());
     }
 
     // Mettre à jour le paginator avec le nouveau total
@@ -2561,93 +2570,28 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       return [{ [GROUP_HEADER_MARKER]: true, [ROW_GROUP_KEY]: key, [ROW_GROUP_COUNT]: rows.length, [ROW_GROUP_PAGE]: 0, [ROW_GROUP_PAGE_COUNT]: 1 }];
     }
 
-    const effectiveSort = this._activeSort.active && this._activeSort.direction
-      ? this._activeSort
-      : this.resolvedConfig.defaultSort ?? { active: '', direction: '' as const };
-
-    // Vérifie si le cache est encore valide (même référence de rows + même paramètres de tri/groupe)
-    const cacheValid =
-      this._groupCache !== null &&
-      this._groupCache.rows === rows &&
-      this._groupCache.key === groupKey &&
-      this._groupCache.sortOrder === this._groupBy.groupSortOrder &&
-      this._groupCache.sortBy === this._groupBy.groupSortBy &&
-      this._groupCache.sortActive === (effectiveSort.active ?? '') &&
-      this._groupCache.sortDir === (effectiveSort.direction ?? '');
-
-    let groupOrder: string[];
-    let groupMap: Map<string, T[]>;
-
-    if (cacheValid) {
-      groupOrder = this._groupCache!.order;
-      groupMap = this._groupCache!.map;
-    } else {
-      // Pré-calcul des valeurs de groupe en un seul passage (évite O(n) find() par comparaison)
-      const groupValueCache = new Map<T, string>();
-      rows.forEach(row => groupValueCache.set(row, String(this.getLazyAwareValue(groupKey, row) ?? '')));
-
-      // Pré-calcul des valeurs de tri (évite O(n log n) × getLazyAwareValue dans le comparateur)
-      const fastCompareFn = this._buildCachedSortComparator(rows, effectiveSort);
-
-      const sorted = [...rows].sort((a, b) => {
-        const va = groupValueCache.get(a)!;
-        const vb = groupValueCache.get(b)!;
-        const cmp = va.localeCompare(vb);
-        return this._groupBy.groupSortOrder === 'desc' ? -cmp : cmp;
-      });
-
-      groupOrder = [];
-      groupMap = new Map<string, T[]>();
-      sorted.forEach((row) => {
-        const groupValue = groupValueCache.get(row)!;
-        if (!groupMap.has(groupValue)) {
-          groupOrder.push(groupValue);
-          groupMap.set(groupValue, []);
-        }
-        groupMap.get(groupValue)!.push(row);
-      });
-
-      // Tri intra-groupe stocké dans le cache — évite le re-tri sur collapse/expand/pagination
-      if (fastCompareFn) {
-        const fn = fastCompareFn;
-        groupMap.forEach((groupRows, key) => {
-          groupMap.set(key, [...groupRows].sort(fn));
-        });
-      }
-
-      if (this._groupBy.groupSortBy === 'count') {
-        const dir = this._groupBy.groupSortOrder === 'desc' ? -1 : 1;
-        groupOrder.sort((a, b) => dir * (groupMap.get(a)!.length - groupMap.get(b)!.length) || a.localeCompare(b));
-      }
-
-      // Mise en cache
-      this._groupCache = {
-        rows,
-        key: groupKey,
-        sortOrder: this._groupBy.groupSortOrder,
-        sortBy: this._groupBy.groupSortBy,
-        sortActive: effectiveSort.active ?? '',
-        sortDir: effectiveSort.direction ?? '',
-        order: groupOrder,
-        map: groupMap,
-      };
-    }
-
+    const effectiveSort = this._effectiveSort();
+    const cache = this._groupMembers(rows, groupKey);
     this._totalFilteredCount = rows.length;
 
     // Protection contre les jeux de données à trop haute cardinalité
-    if (groupOrder.length > TableComponent.MAX_GROUP_COUNT) {
-      return [{ [GROUP_HEADER_MARKER]: true, [ROW_GROUP_KEY]: GROUP_KEY_TOO_MANY, [ROW_GROUP_COUNT]: groupOrder.length, [ROW_GROUP_PAGE]: 0, [ROW_GROUP_PAGE_COUNT]: 1 }];
+    if (cache.members.size > TableComponent.MAX_GROUP_COUNT) {
+      return [{ [GROUP_HEADER_MARKER]: true, [ROW_GROUP_KEY]: GROUP_KEY_TOO_MANY, [ROW_GROUP_COUNT]: cache.members.size, [ROW_GROUP_PAGE]: 0, [ROW_GROUP_PAGE_COUNT]: 1 }];
+    }
+
+    const sortColumn = effectiveSort.active ? this._columnMap.get(effectiveSort.active) : undefined;
+    if (cache.sortActive !== effectiveSort.active || cache.sortDir !== effectiveSort.direction || cache.sortColumn !== sortColumn) {
+      cache.sorted = new Map();
+      cache.sortActive = effectiveSort.active;
+      cache.sortDir = effectiveSort.direction;
+      cache.sortColumn = sortColumn;
     }
 
     const pageSize = this.groupPageSize;
     const result: any[] = [];
-    const rowIndexes = new Map<T, number>();
-    rows.forEach((row, index) => rowIndexes.set(row, index));
 
-    groupOrder.forEach((groupValue) => {
-      const groupRows = groupMap.get(groupValue)!;
-      const totalCount = groupRows.length;
+    this._groupOrder(cache).forEach((groupValue) => {
+      const totalCount = cache.members.get(groupValue)!.length;
       const currentPage = pageSize === 0 ? 0 : this._groupBy.getPage(groupValue);
       const pageCount = pageSize === 0 ? 1 : Math.max(1, Math.ceil(totalCount / pageSize));
       const collapsed = this.isGroupCollapsed(groupValue);
@@ -2657,8 +2601,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       if (!collapsed) {
         const start = pageSize === 0 ? 0 : currentPage * pageSize;
         const end = pageSize === 0 ? totalCount : Math.min(start + pageSize, totalCount);
-        groupRows.slice(start, end).forEach((row) => {
-          const idx = rowIndexes.get(row) ?? 0;
+        this._sortedGroupMembers(cache, groupValue, effectiveSort).slice(start, end).forEach((idx) => {
+          const row = rows[idx];
           const projected: any = { [ROW_RAW_KEY]: row, [ROW_INDEX_KEY]: idx, [ROW_GROUP_KEY]: groupValue };
           this.activeFields.forEach((col) => {
             projected[col.key] = this.resolveCellValue(col, row, idx);
@@ -2671,29 +2615,94 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     return result;
   }
 
-  /** Comparateur dont les valeurs de tri sont calculées une seule fois par ligne. */
-  private _buildSortComparator(rows: T[]): ((a: T, b: T) => number) | null {
-    const sort = this._activeSort.active && this._activeSort.direction
+  private _effectiveSort(): TableSortState {
+    return this._activeSort.active && this._activeSort.direction
       ? this._activeSort
       : this.resolvedConfig.defaultSort ?? { active: '', direction: '' as const };
-    return this._buildCachedSortComparator(rows, sort);
   }
 
-  private _buildCachedSortComparator(
-    rows: T[],
-    sort: TableSortState,
-  ): ((a: T, b: T) => number) | null {
-    if (!sort.active || !sort.direction) return null;
-    const sortKey = sort.active;
-    const sortDirection: 'asc' | 'desc' = sort.direction;
-    const sortValueCache = new Map<T, unknown>();
-    rows.forEach(row => sortValueCache.set(row, this.getLazyAwareValue(sortKey, row)));
-    return (left: T, right: T): number => this._applySortDirection(
-      this._compareSortValues(sortValueCache.get(left), sortValueCache.get(right)),
-      sortDirection,
-    );
+  private static _sameRows<R>(left: R[], right: R[]): boolean {
+    if (left === right) return true;
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+      if (left[i] !== right[i]) return false;
+    }
+    return true;
   }
 
+  /** Répartit les lignes par groupe en un seul passage ; le résultat est réutilisé tant que les lignes et la colonne de groupe ne changent pas. */
+  private _groupMembers(rows: T[], groupKey: string): GroupByCache<T> {
+    const groupColumn = this._columnMap.get(groupKey);
+    const cached = this._groupCache;
+    if (cached && cached.key === groupKey && cached.groupColumn === groupColumn
+      && cached.lazyStatus === this._lazyColumnStatus && TableComponent._sameRows(cached.rows, rows)) {
+      return cached;
+    }
+
+    const members = new Map<string, number[]>();
+    for (let i = 0; i < rows.length; i++) {
+      const value = String(this.getLazyAwareValue(groupKey, rows[i]) ?? '');
+      const list = members.get(value);
+      if (list) list.push(i);
+      else members.set(value, [i]);
+    }
+    return this._groupCache = {
+      rows, key: groupKey, groupColumn, lazyStatus: this._lazyColumnStatus, members,
+      order: null, orderBy: 'key', orderDir: 'asc',
+      sorted: new Map(), sortActive: '', sortDir: '', sortColumn: undefined,
+    };
+  }
+
+  /** Seules les clés distinctes sont triées, jamais les lignes. */
+  private _groupOrder(cache: GroupByCache<T>): string[] {
+    const by = this._groupBy.groupSortBy;
+    const dir = this._groupBy.groupSortOrder;
+    if (cache.order && cache.orderBy === by && cache.orderDir === dir) return cache.order;
+
+    const sign = dir === 'desc' ? -1 : 1;
+    const collator = TableComponent._groupKeyCollator;
+    const keys = [...cache.members.keys()];
+    if (by === 'count') {
+      keys.sort((a, b) => sign * (cache.members.get(a)!.length - cache.members.get(b)!.length) || collator.compare(a, b));
+    } else {
+      keys.sort((a, b) => sign * collator.compare(a, b));
+    }
+    cache.order = keys;
+    cache.orderBy = by;
+    cache.orderDir = dir;
+    return keys;
+  }
+
+  private _sortedGroupMembers(cache: GroupByCache<T>, groupValue: string, sort: TableSortState): number[] {
+    const members = cache.members.get(groupValue)!;
+    if (!sort.active || !sort.direction) return members;
+    let sorted = cache.sorted.get(groupValue);
+    if (!sorted) {
+      const order = this._sortedOrder(members.length, i => this.getLazyAwareValue(sort.active, cache.rows[members[i]]), sort);
+      sorted = order.map(i => members[i]);
+      cache.sorted.set(groupValue, sorted);
+    }
+    return sorted;
+  }
+
+  private _sortRows(rows: T[], sort: TableSortState): T[] {
+    if (!sort.active || !sort.direction) return rows;
+    return this._sortedOrder(rows.length, i => this.getLazyAwareValue(sort.active, rows[i]), sort).map(i => rows[i]);
+  }
+
+  /** Ordre de tri (positions) : la valeur de chaque élément n'est lue qu'une fois, pas à chaque comparaison. */
+  private _sortedOrder(length: number, valueAt: (position: number) => unknown, sort: TableSortState): number[] {
+    const values = new Array<unknown>(length);
+    for (let i = 0; i < length; i++) {
+      const value = valueAt(i);
+      values[i] = typeof value === 'number' || value instanceof Date ? value : this._normalizeSortValue(value);
+    }
+    const sign = sort.direction === 'desc' ? -1 : 1;
+    const order = Array.from({ length }, (_, i) => i);
+    return order.sort((a, b) => sign * this._compareSortValues(values[a], values[b]));
+  }
+
+  private static readonly _groupKeyCollator = new Intl.Collator();
   private static readonly _collator = new Intl.Collator('fr', { sensitivity: 'accent', numeric: true });
 
   private _compareSortValues(left: unknown, right: unknown): number {
@@ -2711,10 +2720,6 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   private _normalizeSortValue(value: any): string {
     return value == null ? '' : String(value);
-  }
-
-  private _applySortDirection(comparison: number, direction: 'asc' | 'desc'): number {
-    return direction === 'asc' ? comparison : -comparison;
   }
 
   /**
