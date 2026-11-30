@@ -2,7 +2,7 @@ import type { DataItem } from 'vis-timeline';
 import { TimelineWindowingConfig } from '../model/jquery-timeline.model';
 
 export const DEFAULT_WINDOWING_THRESHOLD = 50;
-export const DEFAULT_WINDOWING_PADDING = 0.01;
+export const DEFAULT_WINDOWING_PADDING = 0.25;
 
 export interface TimelineWindowRange {
   start: Date | number;

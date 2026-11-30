@@ -1,6 +1,6 @@
 import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding,
-  HostListener, inject, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
+  HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
@@ -27,6 +27,35 @@ const DEFAULT_OPTIONS: TimelineOptions = {
 };
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
 const STATUS_MESSAGE_MS = 4000;
+/** Délai minimal entre deux rechargements du windowing pendant un déplacement de la plage. */
+const WINDOWING_REFRESH_MS = 150;
+
+/** Chemins (`cluster.maxItems`) de toutes les options, pour détecter celles qu'une nouvelle config retire. */
+function collectOptionPaths(value: unknown, prefix = '', paths = new Set<string>()): Set<string> {
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    paths.add(path);
+    if (child !== null && typeof child === 'object' && Object.getPrototypeOf(child) === Object.prototype) {
+      collectOptionPaths(child, path, paths);
+    }
+  }
+  return paths;
+}
+
+/** Égalité superficielle de deux entrées de DataSet (dates comparées par valeur). */
+function sameEntry(a: object, b: object): boolean {
+  if (a === b) return true;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => {
+    const x = left[key];
+    const y = right[key];
+    if (x === y) return true;
+    if (x instanceof Date && y instanceof Date) return x.getTime() === y.getTime();
+    return Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every((v, i) => v === y[i]);
+  });
+}
 
 @Component({
   selector: 'jquery-timeline',
@@ -92,6 +121,17 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private fitted = false;
   private customTimeIds: TimelineId[] = [];
   private resizeObserver?: ResizeObserver;
+  private resizeFrame?: number;
+  private rangeTimer?: ReturnType<typeof setTimeout>;
+  private progressTimer?: ReturnType<typeof setInterval>;
+  private progressMs?: number;
+  private hasInProgress = false;
+  /** `true` quand la légende masque au moins un item. */
+  private typeFilterActive = false;
+  private optionPaths = new Set<string>();
+  private duplicateSignature = '';
+  /** Dernières entrées confiées à chaque DataSet : seules celles qui changent sont renvoyées à vis-data. */
+  private readonly pushed = new WeakMap<DataSet<any, any>, Map<TimelineId, object>>();
 
   /** Textes de l'interface : défauts français surchargés par `JQTL_I18N`. */
   readonly i18n: JqtlI18n = resolveTimelineI18n(inject(JQTL_I18N, { optional: true }));
@@ -131,11 +171,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.syncGroups();
     this.refreshOrganizer();
     this.zone.runOutsideAngular(() => {
-      this.timeline = new Timeline(this.host.nativeElement, this.items, this.buildOptions());
-      if (this.hasGroups) this.timeline.setGroups(this.groups);
-      this.groupsBound = this.hasGroups;
-      this.syncCustomTimes();
-      this.bindEvents(this.timeline);
+      this.mountTimeline(this.buildOptions());
+      this.syncProgressTimer();
       this.observeResize();
     });
     this.fitIfNeeded();
@@ -151,11 +188,13 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
         this.applyInitialHidden();
         this.applyInitialGroupBy();
         this.syncPreferences();
-        this.timeline!.setOptions(this.buildOptions());
+        this.applyOptions();
         this.syncCustomTimes();
+        this.syncProgressTimer();
       }
+      if (changes['data'] && this.config?.fitOnDataChange) this.fitted = false;
       if (changes['config'] || changes['data']) {
-        this.refresh();
+        this.syncAll();
         this.fitIfNeeded();
       }
     });
@@ -164,9 +203,22 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   ngOnDestroy(): void {
     clearTimeout(this.searchTimer);
     clearTimeout(this.statusTimer);
+    clearTimeout(this.rangeTimer);
+    clearInterval(this.progressTimer);
+    if (this.resizeFrame !== undefined) cancelAnimationFrame(this.resizeFrame);
     this.resizeObserver?.disconnect();
     this.timeline?.destroy();
     this.timeline = undefined;
+  }
+
+  /** Recalcule la timeline depuis `data` et `config` : à appeler après une mutation en place, que OnPush ne détecte pas. */
+  refresh(): void {
+    this.refreshAndRender();
+  }
+
+  /** Cadre la vue sur tous les items affichés. */
+  fit(): void {
+    this.zone.runOutsideAngular(() => this.fitAll());
   }
 
   onSearchInput(value: string): void {
@@ -199,7 +251,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   }
 
   async toggleFullscreen(): Promise<void> {
-    await FullscreenManager.toggle(this.el.nativeElement);
+    try {
+      await FullscreenManager.toggle(this.el.nativeElement);
+    } catch {
+      // plein écran refusé par le navigateur : l'état reste inchangé
+    }
     this.onFullscreenChange();
   }
 
@@ -246,11 +302,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Recalcule items, groupes et Organizer hors zone, puis demande un rafraîchissement du template. */
   private refreshAndRender(): void {
-    this.zone.runOutsideAngular(() => this.refresh());
+    this.zone.runOutsideAngular(() => this.syncAll());
     this.cdr.markForCheck();
   }
 
-  private refresh(): void {
+  private syncAll(): void {
     this.syncData();
     this.syncGroups();
     if (this.timeline && this.hasGroups !== this.groupsBound) {
@@ -380,6 +436,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const initial = this.config?.search?.initialQuery;
     if (initial === this.lastInitialQuery) return;
     this.lastInitialQuery = initial;
+    clearTimeout(this.searchTimer);
     this.searchQuery = initial ?? '';
     this.appliedQuery = normalizeSearchQuery(this.searchQuery);
   }
@@ -396,7 +453,40 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const options = mergeDeep({}, DEFAULT_OPTIONS, this.config?.options ?? {}) as TimelineOptions;
     if (this.isFullscreen) options.height = '100%';
     else if (this.config?.height) options.height = this.config.height;
+    else if (options.height === undefined) options.height = '';
     return options;
+  }
+
+  /** vis-timeline fusionne les options : une option retirée de la config n'est réinitialisée qu'en recréant l'instance. */
+  private applyOptions(): void {
+    const options = this.buildOptions();
+    const paths = collectOptionPaths(options);
+    const removed = [...this.optionPaths].some(path => !paths.has(path));
+    this.optionPaths = paths;
+    if (!removed) {
+      this.timeline?.setOptions(options);
+      return;
+    }
+    const range = this.timeline?.getWindow();
+    this.timeline?.destroy();
+    this.timeline = undefined;
+    this.customTimeIds = [];
+    this.mountTimeline(options, range);
+  }
+
+  /** Crée l'instance vis-timeline (en reprenant `range` si l'appelant n'impose ni `start` ni `end`). */
+  private mountTimeline(options: TimelineOptions, range?: { start: Date; end: Date }): void {
+    this.optionPaths = collectOptionPaths(options);
+    if (range && options.start === undefined && options.end === undefined) {
+      options.start = range.start;
+      options.end = range.end;
+    }
+    const timeline = new Timeline(this.host.nativeElement, this.items, options);
+    this.timeline = timeline;
+    if (this.hasGroups) timeline.setGroups(this.groups);
+    this.groupsBound = this.hasGroups;
+    this.syncCustomTimes();
+    this.bindEvents(timeline);
   }
 
   private get activeGroupBy(): TimelineGroupByDef<T> | undefined {
@@ -411,11 +501,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       inProgress: this.config.inProgress,
       legendType: legend?.type,
     });
+    this.warnDuplicateIds(mapped.duplicateIds);
     this.rows = mapped.rows;
     this.types = mapped.types;
     this.allItems = mapped.items;
+    this.hasInProgress = mapped.hasInProgress;
     this.legendChips = legend ? buildLegendChips(legend, this.types, this.hiddenTypes) : [];
     const typed = legend ? filterItemsByLegend(this.allItems, this.types, this.hiddenTypes) : this.allItems;
+    this.typeFilterActive = typed.length !== this.allItems.length;
     this.searchedItems = this.appliedQuery
       ? filterItemsByQuery(typed, this.rows, this.appliedQuery, this.config.search?.searchFields)
       : typed;
@@ -423,17 +516,37 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.renderItems();
   }
 
+  private warnDuplicateIds(ids: TimelineId[]): void {
+    const signature = ids.join('\u0000');
+    if (signature === this.duplicateSignature) return;
+    this.duplicateSignature = signature;
+    if (ids.length && isDevMode()) {
+      const shown = ids.slice(0, 5).join(', ') + (ids.length > 5 ? `… (+${ids.length - 5})` : '');
+      console.warn(`[jquery-timeline] Identifiants d'item en double, seule la dernière ligne est conservée : ${shown}`);
+    }
+  }
+
+  private get windowingActive(): boolean {
+    return this.fitted && !!this.timeline && isWindowingActive(this.config.windowing, this.searchedItems.length);
+  }
+
   /**
    * Avant le premier cadrage, tous les items sont chargés (`fit()` s'appuie sur le DataSet) ;
-   * ensuite, au-delà du seuil, seuls les items de la plage visible le sont.
+   * ensuite, au-delà du seuil, seuls les items de la plage visible le sont (et les items sélectionnés,
+   * pour que la sélection survive à un déplacement).
    */
   private renderItems(): void {
-    const window = this.fitted && this.timeline && isWindowingActive(this.config.windowing, this.searchedItems.length)
-      ? this.timeline.getWindow()
-      : undefined;
-    const visible = window
-      ? filterItemsByRange(this.searchedItems, window, this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING)
-      : this.searchedItems;
+    const timeline = this.timeline;
+    if (!timeline || !this.windowingActive) {
+      this.syncDataSet(this.items, this.searchedItems);
+      return;
+    }
+    const visible = filterItemsByRange(this.searchedItems, timeline.getWindow(), this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING);
+    const selection = new Set<TimelineId>(timeline.getSelection());
+    if (selection.size) {
+      for (const item of visible) selection.delete(item.id as TimelineId);
+      if (selection.size) visible.push(...this.searchedItems.filter(item => selection.has(item.id as TimelineId)));
+    }
     this.syncDataSet(this.items, visible);
   }
 
@@ -441,8 +554,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const groupBy = this.activeGroupBy;
     const groups = buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy) : this.config.groups);
     this.hasGroups = groups.length > 0;
-    const hideEmpty = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
-    this.syncDataSet(this.groups, hideEmpty ? filterGroupsByItems(groups, this.searchedItems) : groups);
+    const hideBySearch = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
+    const hideByLegend = this.typeFilterActive && this.config.legend?.hideEmptyGroups !== false;
+    this.syncDataSet(this.groups, hideBySearch || hideByLegend ? filterGroupsByItems(groups, this.searchedItems) : groups);
   }
 
   private syncCustomTimes(): void {
@@ -461,24 +575,51 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   }
 
   private syncDataSet<D extends { id?: TimelineId }>(set: DataSet<any, any>, next: D[]): void {
-    const nextIds = new Set(next.map(d => d.id));
-    const stale = set.getIds().filter(id => !nextIds.has(id));
-    if (stale.length) set.remove(stale);
-    if (next.length) set.update(next);
+    let known = this.pushed.get(set);
+    if (!known) {
+      known = new Map();
+      this.pushed.set(set, known);
+    }
+    const nextIds = new Set(next.map(d => d.id as TimelineId));
+    const stale = [...known.keys()].filter(id => !nextIds.has(id));
+    if (stale.length) {
+      set.remove(stale);
+      stale.forEach(id => known!.delete(id));
+    }
+    const changed = next.filter(d => {
+      const previous = known!.get(d.id as TimelineId);
+      known!.set(d.id as TimelineId, d);
+      return previous === undefined || !sameEntry(previous, d);
+    });
+    if (changed.length) set.update(changed);
   }
 
   /** vis-timeline ne cadre la vue qu'à la création : on cadre à la première arrivée de données. */
   private fitIfNeeded(): void {
     if (this.fitted || !this.timeline || this.searchedItems.length === 0) return;
-    this.fitted = true;
     const { start, end } = this.config.options ?? {};
-    if (start === undefined && end === undefined) this.timeline.fit({ animation: false });
+    if (start === undefined && end === undefined) {
+      this.fitAll();
+    } else {
+      this.fitted = true;
+      this.renderItems();
+    }
+  }
+
+  /** Charge tous les items (`fit()` s'appuie sur le DataSet), cadre la vue, puis réactive le windowing. */
+  private fitAll(): void {
+    if (!this.timeline) return;
+    this.fitted = false;
+    this.renderItems();
+    this.timeline.fit({ animation: false });
+    this.fitted = true;
     this.renderItems();
   }
 
   private bindEvents(timeline: Timeline): void {
+    // les clics sur un cluster ou sur le fond n'ont pas de ligne source : ils ne sont pas émis
     const itemEvent = (props: any): TimelineItemEvent<T> | null =>
-      props?.item == null ? null : { id: props.item, row: this.rows.get(props.item), event: props.event };
+      props?.item == null || !this.rows.has(props.item) ? null : { id: props.item, row: this.rows.get(props.item), event: props.event };
 
     timeline.on('click', props => {
       const event = itemEvent(props);
@@ -488,15 +629,48 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       const event = itemEvent(props);
       if (event) this.zone.run(() => this.itemDoubleClick.emit(event));
     });
+    timeline.on('rangechange', () => this.scheduleWindowingRefresh());
     timeline.on('rangechanged', props => {
+      clearTimeout(this.rangeTimer);
+      this.rangeTimer = undefined;
       this.renderItems();
       this.zone.run(() => this.rangeChange.emit({ start: props.start, end: props.end, byUser: props.byUser }));
     });
   }
 
+  /** Pendant un déplacement de la plage, recharge les items visibles au plus toutes les `WINDOWING_REFRESH_MS`. */
+  private scheduleWindowingRefresh(): void {
+    if (this.rangeTimer !== undefined || !this.windowingActive) return;
+    this.rangeTimer = setTimeout(() => {
+      this.rangeTimer = undefined;
+      if (this.timeline) this.renderItems();
+    }, WINDOWING_REFRESH_MS);
+  }
+
+  /** Rafraîchit la fin « maintenant » des items en cours à intervalle régulier (`inProgress.refreshMs`). */
+  private syncProgressTimer(): void {
+    const config = this.config?.inProgress;
+    const live = config?.enabled === true && (config.end === undefined || config.end === 'now');
+    const interval = live && config.refreshMs !== undefined && config.refreshMs > 0 ? config.refreshMs : undefined;
+    if (interval === this.progressMs) return;
+    clearInterval(this.progressTimer);
+    this.progressTimer = undefined;
+    this.progressMs = interval;
+    if (interval === undefined) return;
+    this.progressTimer = setInterval(() => {
+      if (this.hasInProgress && !document.hidden) this.syncData();
+    }, interval);
+  }
+
   private observeResize(): void {
     if (typeof ResizeObserver === 'undefined') return;
-    this.resizeObserver = new ResizeObserver(() => this.timeline?.redraw());
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.resizeFrame !== undefined) return;
+      this.resizeFrame = requestAnimationFrame(() => {
+        this.resizeFrame = undefined;
+        this.timeline?.redraw();
+      });
+    });
     this.resizeObserver.observe(this.host.nativeElement);
   }
 }

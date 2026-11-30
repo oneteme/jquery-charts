@@ -50,8 +50,24 @@ describe('mapTimelineItems', () => {
     });
 
     it('ignore les points et les boxes', () => {
-      const { items } = mapTimelineItems({ ...provider, type: () => 'point' }, rows, { inProgress: { enabled: true } });
+      const { items, hasInProgress } = mapTimelineItems({ ...provider, type: () => 'point' }, rows, { inProgress: { enabled: true } });
       expect('end' in items[1]).toBeFalse();
+      expect(hasInProgress).toBeFalse();
     });
+
+    it('indique la présence d\'items en cours', () => {
+      expect(mapTimelineItems(provider, rows, { inProgress: { enabled: true } }).hasInProgress).toBeTrue();
+      expect(mapTimelineItems(provider, [rows[0]], { inProgress: { enabled: true } }).hasInProgress).toBeFalse();
+    });
+  });
+
+  it('dédoublonne les ids en gardant la dernière ligne et signale les doublons', () => {
+    const dup = [...rows, { key: 'a', from: 9000, to: 9500, label: 'A2' }];
+    const { items, rows: byId, types, duplicateIds } = mapTimelineItems(provider, dup, { legendType: (r: any) => r.label });
+    expect(items.map(i => i.id)).toEqual(['a', 'b']);
+    expect(items[0].content).toBe('A2');
+    expect(byId.get('a')).toBe(dup[2]);
+    expect(types.get('a')).toBe('A2');
+    expect(duplicateIds).toEqual(['a']);
   });
 });

@@ -100,10 +100,11 @@ export class TimelineApiComponent {
 };`,
       entries: [
         { name: 'groups', type: 'TimelineGroupDef[]', source: 'Wrapper', description: 'Lanes à plat ; `parent` construit la hiérarchie (`nestedGroups`, `treeLevel`) sans la gérer à la main.' },
-        { name: 'inProgress', type: '{ enabled, end?, className? }', source: 'Wrapper', description: 'Items sans fin affichés comme plages courant jusqu’à `end` (par défaut « maintenant »), avec la classe `in-progress`.' },
+        { name: 'inProgress', type: '{ enabled, end?, className?, refreshMs? }', source: 'Wrapper', description: 'Items sans fin affichés comme plages courant jusqu’à `end` (par défaut « maintenant »), avec la classe `in-progress`. `refreshMs` fait grandir les barres en cours.' },
         { name: 'customTimes', type: 'TimelineCustomTime[]', source: 'vis-timeline', description: 'Barres verticales (`addCustomTime`), synchronisées par différence.' },
-        { name: 'windowing', type: '{ enabled?, threshold?, padding? }', source: 'Wrapper', description: 'Au-delà de `threshold` items (50), seuls ceux de la plage visible sont confiés à vis-timeline.' },
-        { name: 'options', type: 'TimelineOptions', source: 'vis-timeline', description: 'Options vis-timeline fusionnées sur les défauts de la lib (`cluster`, `xss`, `zoomMin`, `locale`...).' },
+        { name: 'windowing', type: '{ enabled?, threshold?, padding? }', source: 'Wrapper', description: 'Au-delà de `threshold` items (50), seuls ceux de la plage visible (marge `padding`, 25 %) et les items sélectionnés sont confiés à vis-timeline.' },
+        { name: 'fitOnDataChange', type: 'boolean', source: 'Wrapper', description: 'Recadre la vue à chaque nouveau jeu de `data` (défaut : au premier chargement). Méthodes `fit()` et `refresh()` disponibles sur le composant.' },
+        { name: 'options', type: 'TimelineOptions', source: 'vis-timeline', description: 'Options vis-timeline fusionnées sur les défauts de la lib (`cluster`, `xss`, `zoomMin`, `locale`...). Une option retirée est réinitialisée (timeline recréée, plage conservée).' },
         { name: 'height', type: 'string', source: 'Wrapper', description: 'Hauteur CSS du composant. Par défaut : hauteur de son contenu.' },
         { name: 'labels', type: '{ empty?, noResults? }', source: 'Wrapper', description: 'Messages d’état propres à cette timeline, prioritaires sur `JQTL_I18N`.' },
       ],
@@ -124,8 +125,8 @@ organizer: {
 export: { enabled: true, filename: 'timeline.csv' },
 preferences: { enabled: true, id: 'ci-timeline' },`,
       entries: [
-        { name: 'search', type: 'TimelineSearchConfig<T>', source: 'Wrapper', description: 'Barre de recherche (même toolbar que jquery-table). `searchFields` : clés de la ligne ou fonctions ; par défaut `content` et `title`. Masque les groupes vides pendant la recherche.' },
-        { name: 'legend', type: 'TimelineLegendConfig<T>', source: 'Wrapper', description: 'Une chip par type, cliquable. `enabled: false` conserve le filtrage par type (Organizer, `initialHidden`) sans afficher les chips. Une ligne sans type n’est jamais filtrée.' },
+        { name: 'search', type: 'TimelineSearchConfig<T>', source: 'Wrapper', description: 'Barre de recherche (même toolbar que jquery-table). Multi-termes (tous requis), insensible à la casse et aux accents. `searchFields` : clés de la ligne ou fonctions ; par défaut `content` et `title`. Masque les groupes vides pendant la recherche.' },
+        { name: 'legend', type: 'TimelineLegendConfig<T>', source: 'Wrapper', description: 'Une chip par type, cliquable. `enabled: false` conserve le filtrage par type (Organizer, `initialHidden`) sans afficher les chips. Une ligne sans type n’est jamais filtrée. Les groupes sans item restant sont masqués (`hideEmptyGroups`).' },
         { name: 'organizer', type: 'TimelineOrganizerConfig<T>', source: 'Wrapper', description: 'Bouton `@oneteme/jquery-organizer` : « Champs » (types de la légende), « Grouper par » (`groupBy`), plein écran.' },
         { name: 'export', type: 'TimelineExportConfig<T>', source: 'Wrapper', description: 'Entrée « Exporter » : CSV UTF-8 (BOM) des items affichés. Colonnes par défaut : id, libellé (HTML retiré), début, fin, groupe, type.' },
         { name: 'preferences', type: 'TimelinePreferencesConfig', source: 'Wrapper', description: 'Entrée « Préférences » : mémorise types masqués et regroupement dans `localStorage` (`jqtl_prefs_<id>`). Prime sur `initialHidden` / `defaultGroupBy`.' },
@@ -139,7 +140,7 @@ preferences: { enabled: true, id: 'ci-timeline' },`,
   { provide: JQTL_I18N, useValue: { searchPlaceholder: 'Search…', emptyState: 'No data' } },
 ]`,
       entries: [
-        { name: 'searchPlaceholder / searchClear / legendLabel', type: 'string', source: 'Wrapper', description: 'Barre de recherche et légende.' },
+        { name: 'searchPlaceholder / searchClear / searchCount / legendLabel', type: 'string', source: 'Wrapper', description: 'Barre de recherche et légende.' },
         { name: 'emptyState / noResults', type: 'string', source: 'Wrapper', description: 'Aucune donnée / aucun résultat après recherche ou légende.' },
         { name: 'preferencesSaved / preferencesCleared', type: 'string', source: 'Wrapper', description: 'Messages transitoires (4 s) après sauvegarde / réinitialisation.' },
         { name: 'exportId / exportLabel / exportStart / exportEnd / exportGroup / exportType', type: 'string', source: 'Wrapper', description: 'En-têtes de l’export CSV par défaut.' },
@@ -169,8 +170,8 @@ preferences: { enabled: true, id: 'ci-timeline' },`,
     {
       id: 'helpers',
       title: 'Fonctions utilitaires exportées',
-      description: 'Fonctions pures, utilisables sans le composant (tests, pré-traitement, intégrations personnalisées).',
-      example: `import { httpStatusClass, formatTimelineRange, mapTimelineItems } from '@oneteme/jquery-timeline';
+      description: 'Fonctions pures, utilisables sans le composant. Le pipeline interne (mapping, recherche, windowing, export) n’est pas exposé.',
+      example: `import { httpStatusClass, formatTimelineRange } from '@oneteme/jquery-timeline';
 
 httpStatusClass(503);                          // 'error'
 httpStatusClass(404);                          // 'client-error'
@@ -178,10 +179,6 @@ formatTimelineRange(start, end);               // '08:00:00.000 - 08:25:00.000 (
       entries: [
         { name: 'httpStatusClass(status, classes?)', type: 'string', source: 'Wrapper', description: '`error` (≥ 500), `client-error` (4xx), sinon chaîne vide.' },
         { name: 'formatTimelineTime / formatTimelineRange', type: 'string', source: 'Wrapper', description: 'Formatage horaire des tooltips.' },
-        { name: 'mapTimelineItems / buildTimelineGroups / buildGroupsFromItems', type: 'fonctions', source: 'Wrapper', description: 'Mapping des lignes en items, des définitions en groupes, regroupement dynamique.' },
-        { name: 'filterItemsByQuery / filterItemsByRange / filterItemsByLegend', type: 'fonctions', source: 'Wrapper', description: 'Étapes du pipeline recherche, windowing et légende.' },
-        { name: 'buildTimelineCsv / downloadCsv / escapeCsv', type: 'fonctions', source: 'Wrapper', description: 'Export CSV.' },
-        { name: 'TimelinePreferencesManager', type: 'classe', source: 'Wrapper', description: 'Persistance `localStorage` des vues (`load`, `save`, `clear`, `hasSaved`).' },
       ],
     },
   ];

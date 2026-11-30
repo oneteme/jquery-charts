@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { field } from '@oneteme/jquery-core';
+import { field, FullscreenManager } from '@oneteme/jquery-core';
 import { JQTL_I18N } from '../../jqtl-i18n.token';
 import { TimelineProvider } from '../../model/jquery-timeline.model';
 import { TimelineComponent } from './timeline.component';
@@ -91,7 +91,7 @@ describe('TimelineComponent', () => {
 
     expect(itemIds().length).toBeGreaterThan(0);
     expect(itemIds().length).toBeLessThan(data.length);
-    expect(itemIds().every(id => (id as number) <= 22)).toBeTrue();
+    expect(itemIds().every(id => (id as number) <= 26)).toBeTrue();
   });
 
   it('désactive le windowing sous le seuil', () => {
@@ -220,7 +220,7 @@ describe('TimelineComponent', () => {
     TestBed.resetTestingModule();
     create(config, [task(1, 'build'), task(2, 'test')]);
     expect(itemIds()).toEqual([1]);
-    expect(groupIds()).toEqual(['build', 'test']);
+    expect(groupIds()).toEqual(['build']);
 
     component.clearPreferences();
     expect(localStorage.getItem('jqtl_prefs_spec')).toBeNull();
@@ -265,5 +265,134 @@ describe('TimelineComponent', () => {
     component.savePreferences();
     expect(component.statusMessage).not.toBeNull();
     expect(() => fixture.destroy()).not.toThrow();
+  });
+
+  describe('robustesse', () => {
+    const windowed = () => ({ ...baseConfig(), windowing: { enabled: true, threshold: 50 } });
+    const emitRange = (from: number, to: number) => {
+      const timeline = internals().timeline;
+      timeline.setWindow(new Date(T0 + from * HOUR), new Date(T0 + to * HOUR), { animation: false });
+      timeline.emit('rangechanged', { start: new Date(T0 + from * HOUR), end: new Date(T0 + to * HOUR), byUser: false });
+    };
+
+    it('dédoublonne les ids et le signale une seule fois en mode dev', () => {
+      const warn = spyOn(console, 'warn');
+      create(baseConfig(), [task(1), task(2), { ...task(1), label: 'Task 1 bis' }]);
+      expect(itemIds().length).toBe(2);
+      expect(component.matchedCount).toBe(2);
+      component.refresh();
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('n\'émet pas itemClick pour un cluster ou le fond', () => {
+      create(baseConfig(), [task(1)]);
+      const clicks: unknown[] = [];
+      component.itemClick.subscribe(e => clicks.push(e));
+      internals().timeline.emit('click', { item: 'cluster:abc', event: undefined });
+      internals().timeline.emit('click', { item: null, event: undefined });
+      expect(clicks).toEqual([]);
+    });
+
+    it('ne renvoie pas à vis-data les items inchangés lors d\'un changement de plage', () => {
+      create(windowed(), Array.from({ length: 300 }, (_, i) => task(i + 1)));
+      emitRange(0, 20);
+      const update = spyOn(internals().items, 'update').and.callThrough();
+      emitRange(0, 20);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('garde l\'item sélectionné chargé quand il sort de la plage', () => {
+      create(windowed(), Array.from({ length: 300 }, (_, i) => task(i + 1)));
+      emitRange(0, 20);
+      internals().timeline.setSelection(5);
+      emitRange(200, 220);
+      expect(itemIds()).toContain(5);
+      expect(itemIds().length).toBeLessThan(60);
+    });
+
+    it('masque les lanes vides quand la légende masque un type', () => {
+      const config: TimelineProvider<Task> = {
+        ...baseConfig(),
+        groups: [{ id: 'ci', content: 'CI' }, { id: 'ops', content: 'Ops' }],
+        legend: { enabled: true, type: field('kind') },
+      };
+      create(config, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
+      component.toggleType('test');
+      expect(groupIds()).toEqual(['ci']);
+      component.toggleType('test');
+      expect(groupIds().length).toBe(2);
+
+      update({ ...config, legend: { ...config.legend!, hideEmptyGroups: false } }, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
+      component.toggleType('test');
+      expect(groupIds().length).toBe(2);
+    });
+
+    it('recadre à chaque nouveau jeu de données avec fitOnDataChange, et sur demande avec fit()', () => {
+      const config = baseConfig();
+      create(config, [task(1), task(2)]);
+      const fit = spyOn(internals().timeline, 'fit').and.callThrough();
+
+      update(config, [task(1), task(2), task(3)]);
+      expect(fit).not.toHaveBeenCalled();
+
+      update({ ...config, fitOnDataChange: true }, [task(4), task(5)]);
+      expect(fit).toHaveBeenCalledTimes(1);
+
+      component.fit();
+      expect(fit).toHaveBeenCalledTimes(2);
+    });
+
+    it('recalcule depuis les données mutées en place avec refresh()', () => {
+      const data = [task(1)];
+      create(baseConfig(), data);
+      data.push(task(2));
+      component.refresh();
+      expect(itemIds().length).toBe(2);
+    });
+
+    it('recrée la timeline en conservant la plage quand une option est retirée de la config', () => {
+      const data = [task(1), task(2)];
+      create({ ...baseConfig(), options: { zoomMin: 1000 } }, data);
+      const first = internals().timeline;
+      first.setWindow(new Date(T0 - 5 * HOUR), new Date(T0 + 30 * HOUR), { animation: false });
+
+      update({ ...baseConfig(), options: { zoomMin: 1000 } }, data);
+      expect(internals().timeline).toBe(first);
+
+      update(baseConfig(), data);
+      const second = internals().timeline;
+      expect(second).not.toBe(first);
+      expect(second.getWindow().start.getTime()).toBe(T0 - 5 * HOUR);
+      expect(itemIds().length).toBe(2);
+    });
+
+    it('fait grandir les items en cours avec inProgress.refreshMs et arrête le timer à la destruction', async () => {
+      create({ ...baseConfig(), inProgress: { enabled: true, refreshMs: 20 } }, [task(1, 'build', 'ci', null)]);
+      const first = new Date(internals().items.get(1).end).getTime();
+      await new Promise(resolve => setTimeout(resolve, 120));
+      expect(new Date(internals().items.get(1).end).getTime()).toBeGreaterThan(first);
+
+      fixture.destroy();
+      expect(internals().progressTimer).toBeDefined();
+      const frozen = new Date(internals().items.get(1).end).getTime();
+      await new Promise(resolve => setTimeout(resolve, 80));
+      expect(new Date(internals().items.get(1).end).getTime()).toBe(frozen);
+    });
+
+    it('annule la saisie en attente quand initialQuery change', async () => {
+      const config: TimelineProvider<Task> = { ...baseConfig(), search: { enabled: true, debounceMs: 30 } };
+      create(config, [task(1), task(2)]);
+      component.onSearchInput('zzz');
+      update({ ...config, search: { ...config.search, initialQuery: 'task 1' } }, [task(1), task(2)]);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(component.searchQuery).toBe('task 1');
+      expect(itemIds()).toEqual([1]);
+    });
+
+    it('ne laisse pas une promesse rejetée quand le plein écran est refusé', async () => {
+      create(baseConfig(), [task(1)]);
+      spyOn(FullscreenManager, 'toggle').and.rejectWith(new Error('refusé'));
+      await expectAsync(component.toggleFullscreen()).toBeResolved();
+    });
   });
 });

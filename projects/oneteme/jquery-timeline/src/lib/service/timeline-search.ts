@@ -5,9 +5,15 @@ export function normalizeSearchQuery(query: string | null | undefined): string {
   return (query ?? '').trim().toLowerCase();
 }
 
+/** Minuscules sans accents : « Écrêté » et « ecrete » se correspondent. */
+export function foldSearchText(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 /**
- * Items dont le texte contient la requête (insensible à la casse).
- * Sans `fields`, la recherche porte sur `content` et `title` de l'item, balises HTML ignorées.
+ * Items dont le texte contient **tous** les termes de la requête (séparés par des espaces, dans n'importe quel champ),
+ * sans tenir compte de la casse ni des accents.
+ * Sans `fields`, la recherche porte sur `content` et `title` de l'item, balises HTML ignorées et entités décodées.
  */
 export function filterItemsByQuery<T>(
   items: readonly DataItem[],
@@ -15,14 +21,15 @@ export function filterItemsByQuery<T>(
   query: string | null | undefined,
   fields?: readonly TimelineSearchField<T>[],
 ): DataItem[] {
-  const needle = normalizeSearchQuery(query);
-  if (!needle) return [...items];
+  const terms = foldSearchText(query ?? '').split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [...items];
 
   return items.filter(item => {
     const texts = fields?.length
       ? fieldTexts(rows.get(item.id as TimelineId), fields)
       : [toText(item.content), toText(item.title)];
-    return texts.some(text => text.toLowerCase().includes(needle));
+    const haystack = foldSearchText(texts.join('\n'));
+    return terms.every(term => haystack.includes(term));
   });
 }
 
@@ -65,7 +72,18 @@ function fieldTexts<T>(row: T | undefined, fields: readonly TimelineSearchField<
 
 function toText(value: unknown): string {
   if (value == null) return '';
-  if (typeof value === 'string') return value.replace(/<[^>]*>/g, ' ');
+  if (typeof value === 'string') return decodeEntities(value.replace(/<[^>]*>/g, ' '));
   if (typeof Node !== 'undefined' && value instanceof Node) return value.textContent ?? '';
   return String(value);
+}
+
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+function decodeEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity[0] !== '#') return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+    const code = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
 }

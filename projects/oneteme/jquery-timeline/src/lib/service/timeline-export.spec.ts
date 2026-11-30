@@ -1,5 +1,5 @@
 import type { DataItem } from 'vis-timeline';
-import { buildTimelineCsv, escapeCsv, TimelineExportHeaders } from './timeline-export';
+import { buildTimelineCsv, downloadCsv, escapeCsv, TimelineExportHeaders } from './timeline-export';
 
 const headers: TimelineExportHeaders = { id: 'Id', label: 'Libellé', start: 'Début', end: 'Fin', group: 'Groupe', type: 'Type' };
 
@@ -23,7 +23,7 @@ describe('timeline-export', () => {
 
   it('exporte les colonnes par défaut (libellé sans HTML, nom de lane, type)', () => {
     const items: DataItem[] = [
-      { id: 1, content: '<b>Build</b>, v2', start: new Date('2024-01-01T10:00:00Z'), end: new Date('2024-01-01T11:00:00Z'), group: 'ci' },
+      { id: 1, content: '<b>Build</b>, v2', start: new Date(2024, 0, 1, 10, 0, 0, 5), end: new Date(2024, 0, 1, 11, 30), group: 'ci' },
       { id: 2, content: 'Alerte', start: '2024-01-01T12:00:00Z' },
     ];
     const csv = buildTimelineCsv({
@@ -35,7 +35,7 @@ describe('timeline-export', () => {
     });
     expect(csv.split('\n')).toEqual([
       'Id,Libellé,Début,Fin,Groupe,Type',
-      '1,"Build , v2",2024-01-01T10:00:00.000Z,2024-01-01T11:00:00.000Z,Pipeline CI,build',
+      '1,"Build , v2",2024-01-01 10:00:00.005,2024-01-01 11:30:00.000,Pipeline CI,build',
       '2,Alerte,2024-01-01T12:00:00Z,,,',
     ]);
   });
@@ -50,5 +50,24 @@ describe('timeline-export', () => {
       headers,
     });
     expect(csv).toBe('Nom,Responsable\nAlpha,me');
+  });
+
+  it('télécharge via un lien rattaché au DOM et révoque l\'URL après le clic', () => {
+    jasmine.clock().install();
+    try {
+      spyOn(URL, 'createObjectURL').and.returnValue('blob:spec');
+      const revoke = spyOn(URL, 'revokeObjectURL');
+      let attached = false;
+      spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function (this: HTMLAnchorElement) {
+        attached = document.body.contains(this);
+      });
+      downloadCsv('a', 'rapport');
+      expect(attached).toBeTrue();
+      expect(revoke).not.toHaveBeenCalled();
+      jasmine.clock().tick(1000);
+      expect(revoke).toHaveBeenCalledWith('blob:spec');
+    } finally {
+      jasmine.clock().uninstall();
+    }
   });
 });

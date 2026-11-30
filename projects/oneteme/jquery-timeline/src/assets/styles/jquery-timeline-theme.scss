@@ -12,7 +12,7 @@
 //   .in-progress   item sans fin (ajoutée par `inProgress`) : hachures
 
 // Le thème embarque le CSS de base de vis-timeline (peerDependency) : il doit le précéder pour le surcharger.
-@import 'vis-timeline/styles/vis-timeline-graph2d';
+@use 'vis-timeline/styles/vis-timeline-graph2d';
 
 // --jqt-timeline-<nom>, puis variable partagée éventuelle, puis valeur par défaut
 @function tok($name, $default, $shared: null) {
@@ -100,7 +100,7 @@ jquery-timeline {
   .jqt-timeline-empty {
     padding: 12px 0;
     color: tok(text-muted-color, #9ca3af, jqt-text-muted);
-    font-size: tok(font-size, 13px);
+    font-size: tok(font-size, 12px);
     text-align: center;
   }
 

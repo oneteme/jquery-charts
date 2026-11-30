@@ -7,7 +7,7 @@ export type TimelineItemKind = 'box' | 'point' | 'range' | 'background';
 
 /** Mapping déclaratif d'une ligne de données vers un item vis-timeline. */
 export interface TimelineItemProvider<T = any> {
-  /** Identifiant unique de l'item. Par défaut : l'index de la ligne. */
+  /** Identifiant unique de l'item. Par défaut : l'index de la ligne (instable si l'ordre des données change : fournir un id stable). */
   id?: DataProvider<TimelineId>;
   start: DataProvider<TimelineDate>;
   /** Absent ou `null` : l'item est un point. */
@@ -37,6 +37,11 @@ export interface TimelineInProgressConfig {
   end?: TimelineDate | 'now';
   /** Classe CSS ajoutée aux items en cours. Par défaut : `in-progress`. */
   className?: string;
+  /**
+   * Intervalle (ms) de rafraîchissement de la fin « maintenant » : les barres en cours grandissent.
+   * Sans effet si `end` est une date fixe ; recommandé : 1000 ou plus. Par défaut : aucun rafraîchissement.
+   */
+  refreshMs?: number;
 }
 
 /** Barre verticale posée sur la timeline (`addCustomTime`). */
@@ -48,21 +53,26 @@ export interface TimelineCustomTime {
 
 /**
  * Windowing : au-delà de `threshold` items, seuls ceux de la plage visible sont confiés à vis-timeline,
- * et la sélection est recalculée à chaque `rangechanged`.
+ * et la sélection est recalculée pendant et à la fin de chaque déplacement de la plage.
+ * Les items sélectionnés restent toujours chargés.
  */
 export interface TimelineWindowingConfig {
   /** Par défaut : `true`. */
   enabled?: boolean;
   /** Nombre d'items à partir duquel le windowing s'applique. Par défaut : 50. */
   threshold?: number;
-  /** Marge ajoutée de chaque côté de la plage visible, en ratio de sa largeur. Par défaut : 0.01. */
+  /** Marge ajoutée de chaque côté de la plage visible, en ratio de sa largeur. Par défaut : 0.25. */
   padding?: number;
 }
 
 /** Champ interrogé par la recherche : clé de la ligne ou fonction qui en extrait un texte. */
 export type TimelineSearchField<T = any> = (keyof T & string) | ((row: T) => unknown);
 
-/** Barre de recherche au-dessus de la timeline (même toolbar que jquery-table). */
+/**
+ * Barre de recherche au-dessus de la timeline (même toolbar que jquery-table).
+ * La requête peut contenir plusieurs termes : tous doivent être trouvés (dans n'importe quel champ),
+ * sans tenir compte de la casse ni des accents.
+ */
 export interface TimelineSearchConfig<T = any> {
   enabled?: boolean;
   /** Requête appliquée au chargement. */
@@ -100,6 +110,8 @@ export interface TimelineLegendConfig<T = any> {
   showCounts?: boolean;
   /** Types masqués au chargement. */
   initialHidden?: string[];
+  /** Quand des types sont masqués, masque aussi les groupes sans item restant. Par défaut : `true`. */
+  hideEmptyGroups?: boolean;
 }
 
 /** Regroupement dynamique proposé par l'Organizer : remplace le groupe de chaque item et génère les lanes. */
@@ -164,9 +176,12 @@ export interface TimelineProvider<T = any> {
   groups?: TimelineGroupDef[];
   inProgress?: TimelineInProgressConfig;
   customTimes?: TimelineCustomTime[];
+  /** Recadre la vue sur tous les items à chaque nouveau jeu de `data` (sinon : au premier chargement seulement ; voir aussi `fit()`). */
+  fitOnDataChange?: boolean;
   /**
    * Options vis-timeline, fusionnées sur les valeurs par défaut de la lib
-   * (ex. `cluster`, `xss`, `zoomMin`, ...).
+   * (ex. `cluster`, `xss`, `zoomMin`, ...). Une option retirée d'une config à l'autre est réinitialisée
+   * (la timeline est recréée en conservant la plage visible).
    */
   options?: TimelineOptions;
   /** Hauteur CSS du composant (ex. `'400px'`). Par défaut : hauteur de son contenu. */
@@ -182,7 +197,7 @@ export interface TimelineLabels {
   noResults?: string;
 }
 
-/** Événement émis sur un item de la timeline. */
+/** Événement émis sur un item de la timeline (les clics sur un cluster ou sur le fond ne sont pas émis). */
 export interface TimelineItemEvent<T = any> {
   id: TimelineId;
   /** Ligne source associée à l'item. */

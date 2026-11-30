@@ -67,17 +67,25 @@ export function downloadCsv(csv: string, filename: string): void {
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
+  link.style.display = 'none';
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  // le navigateur lit le blob après le clic : la révocation immédiate peut annuler le téléchargement
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function stripHtml(value: unknown): string {
   return typeof value === 'string' ? value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : '';
 }
 
+/** `YYYY-MM-DD HH:mm:ss.SSS` en heure locale (lisible par les tableurs, cohérent avec les tooltips). */
 function formatDate(value: unknown): string {
   if (value == null) return '';
   if (typeof value === 'string') return value;
   const date = new Date(value as Date | number);
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number, size = 2) => String(n).padStart(size, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+    + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
 }

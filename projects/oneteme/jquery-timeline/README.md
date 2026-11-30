@@ -99,7 +99,7 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 
 ### Méthodes publiques
 
-`toggleType(key)`, `setGroupBy(key \| null)`, `clearSearch()`, `exportCsv()`, `savePreferences()`, `clearPreferences()`, `toggleFullscreen()`.
+`toggleType(key)`, `setGroupBy(key \| null)`, `clearSearch()`, `exportCsv()`, `savePreferences()`, `clearPreferences()`, `toggleFullscreen()`, `fit()` (cadre tous les items affichés), `refresh()` (recalcule depuis `data` et `config`).
 
 ## API — `TimelineProvider<T>`
 
@@ -107,11 +107,12 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 | --- | --- |
 | `item` | Mapping des items (voir ci-dessous). **Obligatoire.** |
 | `groups` | Lanes : `{ id, content, parent?, ... }`. `parent` construit la hiérarchie ; un parent inconnu rend le groupe racine. |
-| `inProgress` | `{ enabled, end?, className? }` : un item sans `end` devient une plage courant jusqu'à `end` (défaut : maintenant), classe `in-progress`. |
+| `inProgress` | `{ enabled, end?, className?, refreshMs? }` : un item sans `end` devient une plage courant jusqu'à `end` (défaut : maintenant), classe `in-progress`. `refreshMs` (≥ 1000 recommandé) fait grandir les barres en cours ; inactif si `end` est une date fixe. |
 | `customTimes` | `[{ id, time, title? }]` : barres verticales. |
-| `windowing` | `{ enabled?, threshold?, padding? }` : défaut 50 items. Au-delà, seuls les items de la plage visible sont confiés à vis-timeline. |
+| `windowing` | `{ enabled?, threshold?, padding? }` : défaut 50 items, marge de 25 % de la plage de chaque côté. Au-delà du seuil, seuls les items de la plage visible (et les items sélectionnés) sont confiés à vis-timeline ; ils sont rechargés pendant le déplacement de la plage. |
+| `fitOnDataChange` | `true` : recadre la vue sur tous les items à chaque nouveau jeu de `data` (défaut : cadrage au premier chargement seulement). |
 | `search` / `legend` / `organizer` / `export` / `preferences` | Voir ci-dessous. |
-| `options` | `TimelineOptions` vis-timeline, fusionnées sur les défauts de la lib (`cluster`, `xss`, `zoomMin`, `locale`...). |
+| `options` | `TimelineOptions` vis-timeline, fusionnées sur les défauts de la lib (`cluster`, `xss`, `zoomMin`, `locale`...). Une option retirée d'une config à l'autre est réinitialisée : la timeline est alors recréée en conservant la plage visible. |
 | `height` | Hauteur CSS (`'400px'`). Défaut : hauteur du contenu. |
 | `labels` | `{ empty?, noResults? }` : messages propres à cette timeline (prioritaires sur `JQTL_I18N`). |
 
@@ -121,7 +122,7 @@ Chaque propriété est un `DataProvider` du core : `field('clé')` ou `(row, ind
 
 | Propriété | Description |
 | --- | --- |
-| `id` | Identifiant unique (défaut : index de la ligne). |
+| `id` | Identifiant unique (défaut : index de la ligne, instable si l'ordre des données change : fournissez un id stable). Les doublons sont écartés (dernière ligne conservée) et signalés en mode dev. |
 | `start` | Début (obligatoire) : `Date`, timestamp ou chaîne. |
 | `end` | Fin. `null` / absente : point, ou « en cours » si `inProgress` est activé. |
 | `content` | Contenu de l'item (obligatoire). |
@@ -138,7 +139,8 @@ Chaque propriété est un `DataProvider` du core : `field('clé')` ou `(row, ind
 search: { enabled: true, searchFields: ['label', t => t.owner?.name], debounceMs: 200, hideEmptyGroups: true }
 ```
 
-`searchFields` accepte des clés de la ligne ou des fonctions ; par défaut la recherche porte sur le `content` et le `title` des items.
+`searchFields` accepte des clés de la ligne ou des fonctions ; par défaut la recherche porte sur le `content` et le `title` des items (balises HTML ignorées, entités décodées).
+La requête peut contenir plusieurs termes : **tous** doivent être trouvés (dans n'importe quel champ), sans tenir compte de la casse ni des accents.
 Pendant une recherche, les lanes sans résultat sont masquées (`hideEmptyGroups: false` pour les conserver). `initialQuery` applique une requête au chargement.
 
 ### Légende — `TimelineLegendConfig<T>`
@@ -155,6 +157,7 @@ legend: {
 
 Une chip par type ; un clic masque / affiche les items du type. Les types non listés dans `entries` sont détectés dans les données. Une ligne sans type n'est jamais filtrée.
 `enabled: false` conserve le filtrage par type (Organizer, `initialHidden`, préférences) sans afficher les chips.
+Quand des types sont masqués, les lanes sans item restant sont masquées aussi (`hideEmptyGroups: false` pour les conserver).
 
 ### Organizer — `TimelineOrganizerConfig<T>`
 
@@ -181,7 +184,7 @@ organizer: {
 ### Export CSV — `TimelineExportConfig<T>`
 
 Exporte les items **affichés** (après légende et recherche) : CSV UTF-8 avec BOM, séparateur `,`, valeurs échappées.
-Colonnes par défaut : `Id`, `Libellé` (HTML retiré), `Début`, `Fin` (ISO 8601), `Groupe` (libellé de la lane), `Type`.
+Colonnes par défaut : `Id`, `Libellé` (HTML retiré), `Début`, `Fin` (heure locale, `YYYY-MM-DD HH:mm:ss.SSS`), `Groupe` (libellé de la lane), `Type`.
 
 ```ts
 export: {
@@ -204,7 +207,7 @@ import { JQTL_I18N } from '@oneteme/jquery-timeline';
 providers: [{ provide: JQTL_I18N, useValue: { searchPlaceholder: 'Search…', emptyState: 'No data', noResults: 'No result' } }]
 ```
 
-Clés : `searchPlaceholder`, `searchClear`, `legendLabel`, `emptyState`, `noResults`, `preferencesSaved`, `preferencesCleared`, `exportId`, `exportLabel`, `exportStart`, `exportEnd`, `exportGroup`, `exportType`.
+Clés : `searchPlaceholder`, `searchClear`, `searchCount`, `legendLabel`, `emptyState`, `noResults`, `preferencesSaved`, `preferencesCleared`, `exportId`, `exportLabel`, `exportStart`, `exportEnd`, `exportGroup`, `exportType`.
 Seules les clés fournies remplacent les défauts (français). Les libellés d'axe sont gérés par vis-timeline (`options.locale`).
 
 ## Personnalisation visuelle
@@ -239,17 +242,17 @@ Classes prêtes à l'emploi pour `item.className` : `.error` (liseré rouge), `.
 | --- | --- |
 | `httpStatusClass(status, classes?)` | `error` (≥ 500), `client-error` (4xx), sinon `''`. |
 | `formatTimelineTime(date)` / `formatTimelineRange(start, end?)` | `HH:mm:ss.SSS` / `HH:mm:ss.SSS - HH:mm:ss.SSS (durée)` pour les tooltips. |
-| `mapTimelineItems`, `buildTimelineGroups`, `buildGroupsFromItems` | Mapping lignes → items, définitions → groupes, regroupement dynamique. |
-| `filterItemsByQuery`, `filterItemsByRange`, `filterItemsByLegend`, `buildLegendChips` | Étapes du pipeline (légende → recherche → windowing). |
-| `buildTimelineCsv`, `downloadCsv`, `escapeCsv` | Export CSV. |
-| `TimelinePreferencesManager` | Persistance `localStorage` (`load`, `save`, `clear`, `hasSaved`). |
+
+Le pipeline interne (mapping, recherche, windowing, export, préférences) n'est pas exposé : seuls le composant, le modèle (`TimelineProvider`...), `JQTL_I18N` et ces deux fonctions font partie de l'API.
 
 ## Comportements à connaître
 
-- Le pipeline est : `mapTimelineItems` → légende → recherche → windowing. Seul le résultat est confié à vis-timeline.
+- Le pipeline est : mapping → légende → recherche → windowing. Seul le résultat est confié à vis-timeline.
 - Avant le premier cadrage, tous les items sont chargés (`fit()` s'appuie sur le DataSet) ; ensuite le windowing s'applique au-delà du seuil. Fournissez `options.start` / `options.end` pour désactiver le cadrage automatique.
+- `data` et `config` sont comparés par référence (OnPush) : après une mutation en place, appelez `refresh()`. À l'inverse, recréer `config` à chaque détection de changements relance un recalcul complet.
+- Les clics sur un cluster ne sont pas émis par `itemClick` / `itemDoubleClick` (pas de ligne source).
 - vis-timeline est créé hors zone Angular : seuls les outputs repassent dans la zone.
-- Les regroupements dynamiques génèrent les lanes depuis **toutes** les données (hors recherche) : changer de légende ne fait pas disparaître les lanes.
+- Les regroupements dynamiques génèrent les lanes depuis **toutes** les données ; les lanes sans item sont ensuite masquées pendant une recherche ou quand la légende masque des types.
 - Le composant observe sa taille (`ResizeObserver`) et se redessine.
 - La copie de visuel (snapshot) et les « slices » de `jquery-table` ne sont pas proposés.
 

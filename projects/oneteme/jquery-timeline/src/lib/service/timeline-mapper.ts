@@ -10,6 +10,10 @@ export interface MappedTimelineItems<T> {
   rows: Map<TimelineId, T>;
   /** Type de légende par identifiant d'item (lignes sans type absentes). */
   types: Map<TimelineId, string>;
+  /** Identifiants présents plusieurs fois : seule la dernière ligne est conservée. */
+  duplicateIds: TimelineId[];
+  /** `true` si au moins un item sans fin a reçu la fin « en cours ». */
+  hasInProgress: boolean;
 }
 
 export interface TimelineMapOptions {
@@ -31,7 +35,10 @@ export function mapTimelineItems<T>(
   const items: DataItem[] = [];
   const rows = new Map<TimelineId, T>();
   const types = new Map<TimelineId, string>();
+  const positions = new Map<TimelineId, number>();
+  const duplicateIds = new Set<TimelineId>();
   const inProgress = options.inProgress?.enabled ? options.inProgress : undefined;
+  let hasInProgress = false;
 
   (data ?? []).forEach((row, idx) => {
     const id = provider.id ? provider.id(row, idx) : idx;
@@ -42,6 +49,7 @@ export function mapTimelineItems<T>(
     if (inProgress && end == null && type !== 'point' && type !== 'box') {
       end = resolveInProgressEnd(inProgress, options.now);
       className = [className, inProgress.className ?? DEFAULT_IN_PROGRESS_CLASS].filter(Boolean).join(' ');
+      hasInProgress = true;
     }
 
     const item: Record<string, unknown> = {
@@ -56,13 +64,21 @@ export function mapTimelineItems<T>(
     assignDefined(item, 'className', className);
     assignDefined(item, 'style', provider.style?.(row, idx));
 
-    items.push(item as unknown as DataItem);
+    const previous = positions.get(id);
+    if (previous === undefined) {
+      positions.set(id, items.length);
+      items.push(item as unknown as DataItem);
+    } else {
+      duplicateIds.add(id);
+      items[previous] = item as unknown as DataItem;
+      types.delete(id);
+    }
     rows.set(id, row);
     const legendType = options.legendType?.(row, idx);
     if (legendType != null) types.set(id, legendType);
   });
 
-  return { items, rows, types };
+  return { items, rows, types, duplicateIds: [...duplicateIds], hasInProgress };
 }
 
 function resolveInProgressEnd(config: TimelineInProgressConfig, now = Date.now()): TimelineDate {

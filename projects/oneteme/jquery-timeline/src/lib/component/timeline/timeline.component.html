@@ -1,6 +1,6 @@
 <div class="jqt-timeline-toolbar" *ngIf="showToolbar">
   <div class="jqt-timeline-toolbar-left">
-    <div class="jqt-timeline-search" *ngIf="showSearchBar">
+    <div class="jqt-timeline-search" role="search" *ngIf="showSearchBar">
       <svg class="jqt-timeline-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
         <path d="M13 13L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
@@ -16,7 +16,7 @@
         (keydown.escape)="clearSearch()"
       />
       <button *ngIf="searchQuery" type="button" class="jqt-timeline-search-clear" [attr.aria-label]="i18n.searchClear" [title]="i18n.searchClear" (click)="clearSearch()">×</button>
-      <span class="jqt-timeline-search-count">{{ matchedCount }}</span>
+      <span class="jqt-timeline-search-count" role="status" [attr.aria-label]="i18n.searchCount + ' : ' + matchedCount">{{ matchedCount }}</span>
     </div>
   </div>
   <div class="jqt-timeline-toolbar-right" *ngIf="showLegend || showOrganizer">

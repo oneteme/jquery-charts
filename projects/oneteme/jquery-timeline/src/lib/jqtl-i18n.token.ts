@@ -17,6 +17,8 @@ export interface JqtlI18n {
   searchPlaceholder: string;
   /** Libellé accessible du bouton d'effacement de la recherche. */
   searchClear: string;
+  /** Libellé accessible du compteur de résultats de la recherche. */
+  searchCount: string;
   /** Libellé accessible du groupe de chips de la légende. */
   legendLabel: string;
   /** Message quand aucune donnée n'est fournie. */
@@ -39,10 +41,11 @@ export interface JqtlI18n {
 export const JQTL_I18N_DEFAULTS: JqtlI18n = {
   searchPlaceholder: 'Rechercher...',
   searchClear: 'Effacer la recherche',
+  searchCount: 'Résultats',
   legendLabel: 'Types',
   emptyState: 'Aucune donnée',
   noResults: 'Aucun résultat',
-  preferencesSaved: 'Vue enregistrée. Vous pouvez la réinitialiser via Préférences → Réinitialiser.',
+  preferencesSaved: 'Vue enregistrée.',
   preferencesCleared: 'Vue réinitialisée.',
   exportId: 'Id',
   exportLabel: 'Libellé',
