@@ -18,6 +18,14 @@ import { InjectionToken } from '@angular/core';
 export interface JqtI18n {
   /** Placeholder de la barre de recherche. */
   searchPlaceholder: string;
+  /** Infobulle de la loupe : rappelle la syntaxe de la recherche. */
+  searchSyntaxHint: string;
+  /** Message quand la recherche ne trouve aucune ligne. */
+  searchNoResults: (query: string) => string;
+  /** Label de l'action qui efface la recherche depuis le message « aucun résultat ». */
+  searchClear: string;
+  /** Infobulle signalant les colonnes lazy non chargées, donc absentes de la recherche. */
+  searchLazyHint: (columns: string[]) => string;
   /** Titre du bouton pour déplier le panneau de filtres. */
   expandFilterTitle: string;
   /** Titre du bouton pour replier le panneau de filtres. */
@@ -84,11 +92,23 @@ export interface JqtI18n {
   preferencesClearedMessage: string;
   /** Tooltip du bouton de validation du mode édition. */
   preferencesConfirmEdit: string;
+  /** Titre de la barre affichée pendant le mode édition. */
+  preferencesEditTitle: string;
+  /** Aide affichée pendant le mode édition. */
+  preferencesEditHint: string;
+  /** Label du bouton qui termine le mode édition. */
+  preferencesEditDone: string;
+  /** Label du bouton qui annule les changements du mode édition (ordre et largeurs des colonnes). */
+  preferencesEditCancel: string;
 }
 
 /** Valeurs par défaut (français). Toutes les propriétés sont garanties non nulles. */
 export const JQT_I18N_DEFAULTS: JqtI18n = {
   searchPlaceholder: 'Rechercher...',
+  searchSyntaxHint: 'Plusieurs mots : tous doivent être présents. "expression exacte" · -exclure · colonne:valeur',
+  searchNoResults: (query) => `Aucun résultat pour « ${query} »`,
+  searchClear: 'Effacer la recherche',
+  searchLazyHint: (columns) => `Colonne(s) non chargée(s), ignorée(s) par la recherche : ${columns.join(', ')}`,
   expandFilterTitle: 'Déplier le filtre',
   collapseFilterTitle: 'Replier le filtre',
   viewMenuFields: 'Champs',
@@ -122,6 +142,10 @@ export const JQT_I18N_DEFAULTS: JqtI18n = {
   preferencesSavedMessage: 'Configuration enregistrée. Vous pouvez la réinitialiser à tout moment via Préférences → Réinitialiser.',
   preferencesClearedMessage: 'Configuration réinitialisée.',
   preferencesConfirmEdit: 'Valider les modifications',
+  preferencesEditTitle: 'Mode édition',
+  preferencesEditHint: 'Glissez les colonnes pour les réordonner, tirez leur bord droit pour les redimensionner.',
+  preferencesEditDone: 'Terminer',
+  preferencesEditCancel: 'Annuler',
 };
 
 /**

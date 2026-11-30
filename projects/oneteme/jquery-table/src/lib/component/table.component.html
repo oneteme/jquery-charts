@@ -1,4 +1,4 @@
-﻿<section class="jquery-table-wrapper">
+<section class="jquery-table-wrapper">
   <output class="visual-copy-feedback" *ngIf="copyFeedbackMessage" aria-live="polite">{{ copyFeedbackMessage }}</output>
   <header class="table-header" *ngIf="showTitle">
     <h3>{{ title }}</h3>
@@ -22,7 +22,18 @@
     ></slice-panel>
 
     <div class="table-shell" #tableShell>
-      <div class="table-toolbar" *ngIf="showToolbar">
+      <div class="table-toolbar" *ngIf="showToolbar" [class.editing]="_editMode">
+        <!-- Mode édition : la barre d'outils devient une barre d'état avec le bouton de validation -->
+        <div class="edit-bar" *ngIf="_editMode" role="status">
+          <mat-icon class="edit-bar-icon" aria-hidden="true">edit</mat-icon>
+          <span class="edit-bar-title">{{ i18n.preferencesEditTitle }}</span>
+          <span class="edit-bar-hint">{{ i18n.preferencesEditHint }}</span>
+          <button type="button" class="edit-bar-cancel" (click)="cancelEditMode()">{{ i18n.preferencesEditCancel }}</button>
+          <button type="button" class="edit-bar-done" [title]="i18n.preferencesConfirmEdit" (click)="confirmEditMode()">
+            <mat-icon aria-hidden="true">check</mat-icon>
+            <span>{{ i18n.preferencesEditDone }}</span>
+          </button>
+        </div>
         <div class="table-toolbar-left">
           <button
             *ngIf="showSliceExpandBtn"
@@ -33,6 +44,7 @@
           ><mat-icon class="slice-expand-mat-icon">filter_list</mat-icon></button>
           <div *ngIf="showSearchBar" class="search-input-wrapper">
             <svg class="search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <title>{{ i18n.searchSyntaxHint }}</title>
               <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
               <path d="M13 13L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
@@ -45,8 +57,9 @@
               [attr.aria-label]="i18n.searchPlaceholder"
               autocomplete="off"
             />
-            <button *ngIf="searchQuery" type="button" class="search-clear-btn" (click)="searchQuery = ''; onSearchChange()">×</button>
-            <span class="search-count" *ngIf="!effectiveIsLoading">{{ filteredRowCount }}</span>
+            <button *ngIf="searchQuery" type="button" class="search-clear-btn" (click)="clearSearch()">×</button>
+            <mat-icon *ngIf="searchPendingLazyColumns.length" class="search-lazy-hint" [title]="i18n.searchLazyHint(searchPendingLazyColumns)">hourglass_empty</mat-icon>
+            <span class="search-count" *ngIf="!effectiveIsLoading">{{ filteredRowCount }}<span class="search-count-total" *ngIf="hasSearchQuery"> / {{ searchBaseCount }}</span></span>
             <div class="search-count-loader" *ngIf="effectiveIsLoading">
               <div class="spinner"></div>
             </div>
@@ -62,7 +75,7 @@
         </div>
       </div>
 
-      <div class="table-body-wrapper">
+      <div class="table-body-wrapper" matSort [matSortActive]="_matSortActive" [matSortDirection]="_matSortDirection">
 
       <!-- Bannière message préférences -->
       <div *ngIf="_preferencesMessage" class="preferences-message">
@@ -70,32 +83,32 @@
         <span>{{ _preferencesMessage }}</span>
       </div>
 
-      <!-- Bouton de confirmation du mode édition -->
-      <button
-        *ngIf="_editMode"
-        type="button"
-        class="edit-confirm-btn"
-        [title]="i18n.preferencesConfirmEdit"
-        (click)="confirmEditMode()"
-      >
-        <mat-icon>check_circle</mat-icon>
-      </button>
-      <div class="table-body-scroll" #tableBodyScroll>
-      <table mat-table matSort [dataSource]="tableDataSource" class="jquery-table"
-             [style.min-width]="tableMinWidth"
-             [trackBy]="trackRowFn"
-             [matSortActive]="_matSortActive" [matSortDirection]="_matSortDirection">
-        <ng-container *ngFor="let column of visibleColumns" [matColumnDef]="column.key">
+      <!-- En-tête hors du scroll : table dédiée, alignée sur le body via les <col> et synchronisée en scrollLeft -->
+      <div class="table-frame" #tableFrame role="table" [class.is-resizing]="resizingKey !== null" [attr.aria-label]="title || null">
+      <div class="table-head-viewport" #tableHeadViewport>
+      <table mat-table [dataSource]="_headerDataSource" class="jquery-table jquery-table-head" role="presentation"
+             [style.min-width]="tableMinWidth">
+        <colgroup>
+          <col *ngFor="let column of visibleColumns; trackBy: trackColumnFn" [style.width]="getColumnWidth(column.key)">
+        </colgroup>
+        <ng-container *ngFor="let column of visibleColumns; trackBy: trackColumnFn" [matColumnDef]="column.key">
           <th
             mat-header-cell
             *matHeaderCellDef
-            [mat-sort-header]="(!_editMode && column.sortable !== false) ? column.key : ''"
+            [mat-sort-header]="column.key"
             [disabled]="_editMode || column.sortable === false"
             [style.width]="getColumnWidth(column.key)"
             [class.drag-enabled]="isColumnDragDropEnabled || _editMode"
             [class.drop-target]="isHeaderDropTarget(column.key)"
+            [class.drop-before]="headerDropSide(column.key) === 'before'"
+            [class.drop-after]="headerDropSide(column.key) === 'after'"
+            [class.dragging]="draggedColumnKey === column.key"
+            [class.resizing]="resizingKey === column.key"
             [class.edit-mode-header]="_editMode"
             [class.col-pinned]="isColumnPinned(column.key)"
+            [attr.draggable]="_editMode && resizingKey === null ? 'true' : null"
+            (dragstart)="_editMode && onHeaderDragStart(column.key, $event)"
+            (dragend)="_editMode && onHeaderDragEnd()"
             (dragover)="onHeaderDragOver(column.key, $event)"
             (drop)="onHeaderDrop(column.key, $event)"
           >
@@ -139,43 +152,61 @@
               *ngIf="_editMode"
               class="col-resize-handle"
               draggable="false"
-              (mousedown)="onResizeStart(column.key, $event)"
+              role="separator"
+              aria-orientation="vertical"
+              tabindex="0"
+              [attr.aria-label]="'Redimensionner la colonne ' + colLabel(column)"
+              [attr.aria-valuenow]="_columnWidths[column.key] ?? null"
+              [attr.title]="'Tirer pour redimensionner · double-clic : ajuster au contenu · Alt + double-clic : réinitialiser'"
+              [attr.data-width]="resizingKey === column.key ? resizingWidth + ' px' : null"
+              (pointerdown)="onResizePointerDown(column.key, $event)"
+              (mousedown)="$event.preventDefault()"
+              (dblclick)="onResizeDblClick(column.key, $event)"
+              (keydown)="onResizeKeyDown(column.key, $event)"
+              (dragstart)="$event.preventDefault(); $event.stopPropagation()"
             ></span>
           </th>
+        </ng-container>
+        <tr mat-header-row *matHeaderRowDef="renderedColumns"></tr>
+      </table>
+      </div><!-- /table-head-viewport -->
+      <div class="table-body-area">
+      <div class="table-body-scroll" #tableBodyScroll>
+      <table mat-table [dataSource]="tableDataSource" class="jquery-table" role="presentation"
+             [style.min-width]="tableMinWidth"
+             [trackBy]="trackRowFn">
+        <colgroup>
+          <col *ngFor="let column of visibleColumns; trackBy: trackColumnFn" [style.width]="getColumnWidth(column.key)">
+        </colgroup>
+        <ng-container *ngFor="let column of visibleColumns; trackBy: trackColumnFn" [matColumnDef]="column.key">
           <td mat-cell *matCellDef="let row"
             [style.width]="getColumnWidth(column.key)"
-            [class.col-pinned]="isColumnPinned(column.key)"
-            [class.edit-mode-cell]="_editMode">
-            <ng-container *ngIf="!_editMode; else editModeCellTpl">
-              <ng-container [ngSwitch]="column.lazy ? getLazyRenderType(row[column.key]) : 'value'">
-                <span *ngSwitchCase="'loading'" class="lazy-skeleton"></span>
-                <button *ngSwitchCase="'error'" type="button" class="lazy-error-btn" (click)="$event.stopPropagation(); retryLazyColumns()" [title]="i18n.lazyErrorTitle">
-                  <span class="lazy-error-icon">⚠</span>
-                  <span class="lazy-error-label">{{ i18n.lazyRetry }}</span>
-                </button>
-                <ng-container *ngSwitchDefault>
-                  <ng-container *ngIf="getCellTemplate(column.key) as customTpl; else defaultCellTpl">
-                    <ng-container *ngTemplateOutlet="customTpl; context: { $implicit: row[_ROW_RAW_KEY], index: row[_ROW_INDEX_KEY], value: row[column.key] }"></ng-container>
-                  </ng-container>
-                  <ng-template #defaultCellTpl>
-                    <span class="cell-text" [class.cell-empty]="isCellEmpty(row[column.key])" [title]="asTitle(row[column.key])">{{ isCellEmpty(row[column.key]) ? i18n.cellEmpty : row[column.key] }}</span>
-                  </ng-template>
+            [class.col-pinned]="isColumnPinned(column.key)">
+            <ng-container [ngSwitch]="column.lazy ? getLazyRenderType(row[column.key]) : 'value'">
+              <span *ngSwitchCase="'loading'" class="lazy-skeleton"></span>
+              <button *ngSwitchCase="'error'" type="button" class="lazy-error-btn" (click)="$event.stopPropagation(); retryLazyColumns()" [title]="i18n.lazyErrorTitle">
+                <span class="lazy-error-icon">⚠</span>
+                <span class="lazy-error-label">{{ i18n.lazyRetry }}</span>
+              </button>
+              <ng-container *ngSwitchDefault>
+                <ng-container *ngIf="getCellTemplate(column.key) as customTpl; else defaultCellTpl">
+                  <ng-container *ngTemplateOutlet="customTpl; context: { $implicit: row[_ROW_RAW_KEY], index: row[_ROW_INDEX_KEY], value: row[column.key] }"></ng-container>
                 </ng-container>
+                <ng-template #defaultCellTpl>
+                  <span class="cell-text" [class.cell-empty]="isCellEmpty(row[column.key])" [title]="asTitle(row[column.key])">{{ isCellEmpty(row[column.key]) ? i18n.cellEmpty : row[column.key] }}</span>
+                </ng-template>
               </ng-container>
             </ng-container>
-            <ng-template #editModeCellTpl>
-              <span class="cell-text cell-edit-mode" [title]="asTitle(row[column.key])">{{ row[column.key] }}</span>
-            </ng-template>
           </td>
         </ng-container>
 
-        <tr mat-header-row *matHeaderRowDef="renderedColumns; sticky: true"></tr>
         <tr
           mat-row
           *matRowDef="let row; columns: renderedColumns; when: !isGroupHeader"
           [attr.tabindex]="hasRowClickHandler && !_editMode ? 0 : null"
           [attr.aria-label]="hasRowClickHandler && !_editMode ? rowActionLabel(row) : null"
           [attr.aria-keyshortcuts]="hasRowClickHandler && !_editMode ? 'Enter Space' : null"
+          [attr.inert]="_editMode ? '' : null"
           [ngClass]="getRowClass(row)"
           [class.no-pointer]="!hasRowClickHandler || _editMode"
           [class.edit-mode-row]="_editMode"
@@ -220,8 +251,19 @@
       </table>
       </div><!-- /table-body-scroll -->
       <div class="table-body-overlay" *ngIf="effectiveIsLoading || isEmpty">
-        <span class="table-body-overlay-text">{{ effectiveIsLoading ? loadingStateLabel : emptyStateLabel }}</span>
+        <div class="table-body-overlay-content" *ngIf="!effectiveIsLoading && isNoSearchResult; else defaultOverlay">
+          <span class="table-body-overlay-text">{{ i18n.searchNoResults(searchQuery.trim()) }}</span>
+          <button type="button" class="table-body-overlay-action" (click)="clearSearch()">{{ i18n.searchClear }}</button>
+          <span class="table-body-overlay-note" *ngIf="searchPendingLazyColumns.length">{{ i18n.searchLazyHint(searchPendingLazyColumns) }}</span>
+        </div>
+        <ng-template #defaultOverlay>
+          <span class="table-body-overlay-text">{{ effectiveIsLoading ? loadingStateLabel : emptyStateLabel }}</span>
+        </ng-template>
       </div>
+      <div class="scroll-shadow scroll-shadow-left" aria-hidden="true"></div>
+      <div class="scroll-shadow scroll-shadow-right" aria-hidden="true"></div>
+      </div><!-- /table-body-area -->
+      </div><!-- /table-frame -->
       </div><!-- /table-body-wrapper -->
 
       <div class="bottom-bar" [class.is-loading]="effectiveIsLoading" *ngIf="showPagination">
