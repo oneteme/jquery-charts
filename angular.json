@@ -36,7 +36,9 @@
               "highcharts/modules/heatmap",
               "highcharts/modules/no-data-to-display",
               "highcharts/modules/offline-exporting",
-              "highcharts/modules/treemap"
+              "highcharts/modules/treemap",
+              "vis-data",
+              "vis-timeline"
             ],
             "inlineStyleLanguage": "scss",
             "assets": [
