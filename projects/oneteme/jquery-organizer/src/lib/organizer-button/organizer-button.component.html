@@ -1,19 +1,25 @@
-<button type="button" class="organizer-btn" [class.organizer-btn--labeled]="!!config.buttonLabel" [matMenuTriggerFor]="viewMenu" #mainMenuTrigger="matMenuTrigger" [attr.aria-label]="config.buttonLabel || 'Personnaliser la vue'" [attr.title]="config.buttonLabel || 'Personnaliser la vue'">
+<button type="button" class="organizer-btn" [class.organizer-btn--labeled]="!!config.buttonLabel" [matMenuTriggerFor]="viewMenu" #mainMenuTrigger="matMenuTrigger" [attr.aria-label]="config.buttonLabel || i18n.customizeView" [attr.title]="config.buttonLabel || i18n.customizeView">
   <mat-icon *ngIf="config.showButtonIcon !== false" class="organizer-btn-icon">{{ config.buttonIcon || 'settings' }}</mat-icon>
   <span *ngIf="config.buttonLabel" class="organizer-btn-label">{{ config.buttonLabel }}</span>
 </button>
+
+<!-- Icône d'une entrée de sous-menu : SVG personnalisé ou icône Material (contour par défaut) -->
+<ng-template #itemIcon let-it>
+  <span *ngIf="it?.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" aria-hidden="true" [innerHTML]="svgHtml(it.iconSvg)"></span>
+  <mat-icon *ngIf="it?.icon && !it?.iconSvg" class="organizer-submenu-icon" [fontSet]="it.iconFontSet ?? 'material-icons-outlined'">{{ it.icon }}</mat-icon>
+</ng-template>
 
 <mat-menu #viewMenu="matMenu" class="organizer-menu-panel">
 
   <!-- Type -->
   <button *ngIf="hasChartTypes()" mat-menu-item [matMenuTriggerFor]="chartTypesSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Type</span>
+    <span class="organizer-menu-label">{{ i18n.menuType }}</span>
     <span class="organizer-menu-value" *ngIf="!hideMenuValues && activeChartTypeLabel()">{{ activeChartTypeLabel() }}</span>
   </button>
 
   <!-- Champs : mode chart (X + Y) -->
   <button *ngIf="hasChartFields()" mat-menu-item [matMenuTriggerFor]="champsSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Champs</span>
+    <span class="organizer-menu-label">{{ i18n.menuFields }}</span>
     <span class="organizer-menu-value" *ngIf="!hideMenuValues && (activeXLabel() || activeYLabel())">
       {{ activeXLabel() }}<ng-container *ngIf="activeXLabel() && activeYLabel()"> / </ng-container>{{ activeYLabel() }}
     </span>
@@ -21,25 +27,25 @@
 
   <!-- Champs : mode table (toggle colonnes) -->
   <button *ngIf="hasTableFields()" mat-menu-item [matMenuTriggerFor]="fieldsSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Champs</span>
+    <span class="organizer-menu-label">{{ i18n.menuFields }}</span>
     <span class="organizer-menu-value" *ngIf="!hideMenuValues">{{ fieldsSummary() }}</span>
   </button>
 
   <!-- Grouper par -->
   <button *ngIf="config.groups?.length" mat-menu-item [matMenuTriggerFor]="groupsSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Grouper par</span>
+    <span class="organizer-menu-label">{{ i18n.menuGroupBy }}</span>
     <span class="organizer-menu-value" *ngIf="!hideMenuValues && activeGroupByLabel()">{{ activeGroupByLabel() }}</span>
   </button>
 
   <!-- Filtrer par -->
   <button *ngIf="config.slices?.length" mat-menu-item [matMenuTriggerFor]="slicesSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Filtrer par</span>
+    <span class="organizer-menu-label">{{ i18n.menuSliceBy }}</span>
     <span class="organizer-menu-value" *ngIf="!hideMenuValues && activeSlicesLabel()">{{ activeSlicesLabel() }}</span>
   </button>
 
   <!-- Template -->
   <button *ngIf="config.templates?.length" mat-menu-item [matMenuTriggerFor]="templateSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Template</span>
+    <span class="organizer-menu-label">{{ i18n.menuTemplate }}</span>
     <span class="organizer-menu-value" *ngIf="!hideMenuValues && activeTemplateLabel()">{{ activeTemplateLabel() }}</span>
   </button>
 
@@ -54,11 +60,11 @@
   <ng-container *ngIf="hasActions() && !hasOtherMenuItems()">
     <button *ngIf="isCopyActionVisible()" mat-menu-item type="button" (click)="onCopyVisual()">
       <mat-icon class="organizer-menu-export-icon">content_copy</mat-icon>
-      <span class="organizer-menu-label">Copier</span>
+      <span class="organizer-menu-label">{{ i18n.copy }}</span>
     </button>
     <button *ngIf="isFullscreenActionVisible()" mat-menu-item type="button" (click)="onToggleFullscreen()">
       <mat-icon class="organizer-menu-export-icon">{{ config.isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
-      <span class="organizer-menu-label">{{ config.isFullscreen ? 'Quitter le plein écran' : 'Plein écran' }}</span>
+      <span class="organizer-menu-label">{{ config.isFullscreen ? i18n.exitFullscreen : i18n.fullscreen }}</span>
     </button>
   </ng-container>
 
@@ -66,62 +72,63 @@
   <mat-divider *ngIf="config.showExport" class="organizer-divider"></mat-divider>
   <button *ngIf="config.showExport && !hasExportSubMenu()" mat-menu-item type="button" class="organizer-menu-export" (click)="onExport()">
     <mat-icon class="organizer-menu-export-icon">download</mat-icon>
-    <span class="organizer-menu-label">Exporter</span>
+    <span class="organizer-menu-label">{{ i18n.export }}</span>
   </button>
 
   <!-- Export graphique (mode chart) — ouvre un sous-menu -->
   <button *ngIf="config.showExport && hasExportSubMenu()" mat-menu-item [matMenuTriggerFor]="exportSubMenu" class="organizer-menu-trigger organizer-menu-export">
     <mat-icon class="organizer-menu-export-icon">download</mat-icon>
-    <span class="organizer-menu-label">Exporter</span>
+    <span class="organizer-menu-label">{{ i18n.export }}</span>
   </button>
 
   <!-- Préférences -->
   <mat-divider *ngIf="config.showPreferences" class="organizer-divider"></mat-divider>
   <button *ngIf="config.showPreferences" mat-menu-item [matMenuTriggerFor]="preferencesSubMenu" class="organizer-menu-trigger">
-    <span class="organizer-menu-label">Préférences</span>
+    <span class="organizer-menu-label">{{ i18n.preferences }}</span>
   </button>
 
   <mat-divider *ngIf="config.showReset === true" class="organizer-divider"></mat-divider>
   <button *ngIf="config.showReset === true" mat-menu-item type="button" class="organizer-menu-reset" (click)="onReset()">
     <mat-icon class="organizer-menu-export-icon">restart_alt</mat-icon>
-    <span class="organizer-menu-label">Réinitialiser la vue</span>
+    <span class="organizer-menu-label">{{ i18n.resetView }}</span>
   </button>
 
   <!-- Switch chart / table -->
   <mat-divider *ngIf="hasSwitchView()" class="organizer-divider"></mat-divider>
   <button *ngIf="hasSwitchView()" mat-menu-item type="button" class="organizer-menu-trigger" (click)="onSwitchView()">
     <mat-icon class="organizer-menu-export-icon">{{ config.switchView?.currentView === 'chart' ? 'table_chart' : 'bar_chart' }}</mat-icon>
-    <span class="organizer-menu-label">{{ config.switchView?.currentView === 'chart' ? 'Tableau' : 'Graphique' }}</span>
+    <span class="organizer-menu-label">{{ config.switchView?.currentView === 'chart' ? i18n.viewTable : i18n.viewChart }}</span>
   </button>
 
 </mat-menu>
 
 <!-- Sous-menu : types de graphique (entrées simples ou regroupées par sous-menu) -->
 <mat-menu #chartTypesSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
+       (click)="$event.stopPropagation()">
     <ng-container *ngFor="let entry of chartTypeMenuEntries()">
       <ng-container *ngIf="entry.item as chartType; else chartTypeSection">
         <button type="button" class="organizer-submenu-item"
+          role="menuitemradio"
+          [attr.aria-checked]="isChartTypeActive(chartType.id)"
           [class.active]="isChartTypeActive(chartType.id)"
           [disabled]="chartType.disabled"
           (click)="onChartTypeSelect(chartType.id)">
-          <span class="organizer-submenu-check">{{ isChartTypeActive(chartType.id) ? '✓' : '' }}</span>
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isChartTypeActive(chartType.id) ? '✓' : '' }}</span>
           <mat-icon *ngIf="chartType.icon" class="organizer-submenu-icon">{{ chartType.icon }}</mat-icon>
           {{ chartType.label }}
         </button>
       </ng-container>
       <ng-template #chartTypeSection>
         <button type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+          role="menuitem"
           [class.active]="isChartTypeEntryActive(entry)"
           [matMenuTriggerFor]="chartTypeGroupSubMenu"
           [matMenuTriggerData]="{ entry: entry }"
           (mousedown)="$event.stopPropagation()">
-          <span class="organizer-submenu-check">{{ isChartTypeEntryActive(entry) ? '✓' : '' }}</span>
-          <span *ngIf="entry.submenu?.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(entry.submenu?.iconSvg)"></span>
-          <mat-icon *ngIf="entry.submenu?.icon && !entry.submenu?.iconSvg" class="organizer-submenu-icon" [fontSet]="entry.submenu?.iconFontSet ?? 'material-icons-outlined'">{{ entry.submenu?.icon }}</mat-icon>
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isChartTypeEntryActive(entry) ? '✓' : '' }}</span>
+          <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: entry.submenu }"></ng-container>
           {{ entry.submenu?.label }}
           <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
         </button>
@@ -133,16 +140,17 @@
 <!-- Sous-menu dynamique : types d'une section (ex. « Barres ») -->
 <mat-menu #chartTypeGroupSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-entry="entry">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let chartType of entry.items"
+        [attr.aria-checked]="isChartTypeActive(chartType.id)"
         [class.active]="isChartTypeActive(chartType.id)"
         [disabled]="chartType.disabled"
         (click)="onChartTypeSelect(chartType.id)">
-        <span class="organizer-submenu-check">{{ isChartTypeActive(chartType.id) ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ isChartTypeActive(chartType.id) ? '✓' : '' }}</span>
         <mat-icon *ngIf="chartType.icon" class="organizer-submenu-icon">{{ chartType.icon }}</mat-icon>
         {{ chartType.label }}
       </button>
@@ -152,82 +160,80 @@
 
 <!-- Sous-menu : actions du visuel -->
 <mat-menu #actionsSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
-    <button *ngIf="isCopyActionVisible()" type="button" class="organizer-submenu-item"
+       (click)="$event.stopPropagation()">
+    <button *ngIf="isCopyActionVisible()" type="button" class="organizer-submenu-item" role="menuitem"
       (click)="onCopyVisual()">
-      <span class="organizer-submenu-check"></span>
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
       <mat-icon class="organizer-submenu-icon">content_copy</mat-icon>
-      Copier
+      {{ i18n.copy }}
     </button>
-    <button *ngIf="isFullscreenActionVisible()" type="button" class="organizer-submenu-item"
+    <button *ngIf="isFullscreenActionVisible()" type="button" class="organizer-submenu-item" role="menuitem"
       (click)="onToggleFullscreen()">
-      <span class="organizer-submenu-check"></span>
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
       <mat-icon class="organizer-submenu-icon">{{ config.isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
-      {{ config.isFullscreen ? 'Quitter le plein écran' : 'Plein écran' }}
+      {{ config.isFullscreen ? i18n.exitFullscreen : i18n.fullscreen }}
     </button>
   </div>
 </mat-menu>
 
 <!-- Sous-menu : Export graphique -->
 <mat-menu #exportSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
-    <button *ngIf="config.onExportVisual" type="button" class="organizer-submenu-item"
+       (click)="$event.stopPropagation()">
+    <button *ngIf="config.onExportVisual" type="button" class="organizer-submenu-item" role="menuitem"
       (click)="onExportVisual()">
-      <span class="organizer-submenu-check"></span>
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
       <mat-icon class="organizer-submenu-icon">image</mat-icon>
-      Visuel
+      {{ i18n.exportVisual }}
     </button>
-    <button *ngIf="config.onExportData" type="button" class="organizer-submenu-item"
+    <button *ngIf="config.onExportData" type="button" class="organizer-submenu-item" role="menuitem"
       (click)="onExportData()">
-      <span class="organizer-submenu-check"></span>
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
       <mat-icon class="organizer-submenu-icon">table_chart</mat-icon>
-      Données
+      {{ i18n.exportData }}
     </button>
   </div>
 </mat-menu>
 
 <!-- Sous-menu : Champs chart (X + Y) -->
 <mat-menu #champsSubMenu="matMenu" class="organizer-champs-panel">
-  <div class="organizer-champs-wrapper"
+  <div class="organizer-champs-wrapper" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
+       (click)="$event.stopPropagation()">
 
     <!-- Bloc X -->
     <div class="organizer-champs-block" *ngIf="config.xFields?.length">
-      <span class="organizer-champs-block-title">Axe horizontal — X</span>
+      <span class="organizer-champs-block-title">{{ i18n.axisX }}</span>
       <ng-container *ngFor="let entry of xMenuEntries()">
         <ng-container *ngIf="entry.item as xField; else xEntrySubmenu">
 
           <!-- X simple -->
           <button *ngIf="!xField.options?.length"
             type="button" class="organizer-submenu-item"
+            role="menuitemradio"
+            [attr.aria-checked]="state?.selectedX === xField.id"
             [class.active]="state?.selectedX === xField.id"
             [disabled]="xField.disabled"
             (click)="onXFieldSelect(xField.id)">
-            <span class="organizer-submenu-check">{{ state?.selectedX === xField.id ? '✓' : '' }}</span>
-            <span *ngIf="xField.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(xField.iconSvg)"></span>
-            <mat-icon *ngIf="xField.icon && !xField.iconSvg" class="organizer-submenu-icon" [fontSet]="xField.iconFontSet ?? 'material-icons-outlined'">{{ xField.icon }}</mat-icon>
+            <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedX === xField.id ? '✓' : '' }}</span>
+            <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: xField }"></ng-container>
             {{ xField.label }}
           </button>
 
           <!-- X avec variantes → sous-menu -->
           <button *ngIf="xField.options?.length"
             type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+            role="menuitem"
             [class.active]="state?.selectedX === xField.id"
             [disabled]="xField.disabled"
             [matMenuTriggerFor]="xOptSubMenu"
             [matMenuTriggerData]="{ xField: xField }"
             (mousedown)="$event.stopPropagation()">
-            <span class="organizer-submenu-check">{{ state?.selectedX === xField.id ? '✓' : '' }}</span>
-            <span *ngIf="xField.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(xField.iconSvg)"></span>
-            <mat-icon *ngIf="xField.icon && !xField.iconSvg" class="organizer-submenu-icon" [fontSet]="xField.iconFontSet ?? 'material-icons-outlined'">{{ xField.icon }}</mat-icon>
+            <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedX === xField.id ? '✓' : '' }}</span>
+            <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: xField }"></ng-container>
             {{ xField.label }}
             <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
           </button>
@@ -237,13 +243,13 @@
         <!-- X regroupé sous un sous-menu (ex. « Statut » : Valeur, Tranche) -->
         <ng-template #xEntrySubmenu>
           <button type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+            role="menuitem"
             [class.active]="isXEntryActive(entry)"
             [matMenuTriggerFor]="xGroupSubMenu"
             [matMenuTriggerData]="{ entry: entry }"
             (mousedown)="$event.stopPropagation()">
-            <span class="organizer-submenu-check">{{ isXEntryActive(entry) ? '✓' : '' }}</span>
-            <span *ngIf="entry.submenu?.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(entry.submenu?.iconSvg)"></span>
-            <mat-icon *ngIf="entry.submenu?.icon && !entry.submenu?.iconSvg" class="organizer-submenu-icon" [fontSet]="entry.submenu?.iconFontSet ?? 'material-icons-outlined'">{{ entry.submenu?.icon }}</mat-icon>
+            <span class="organizer-submenu-check" aria-hidden="true">{{ isXEntryActive(entry) ? '✓' : '' }}</span>
+            <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: entry.submenu }"></ng-container>
             {{ entry.submenu?.label }}
             <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
           </button>
@@ -256,29 +262,31 @@
 
     <!-- Bloc Y -->
     <div class="organizer-champs-block" *ngIf="config.yFields?.length">
-      <span class="organizer-champs-block-title">Axe vertical — Y</span>
+      <span class="organizer-champs-block-title">{{ i18n.axisY }}</span>
       <ng-container *ngFor="let yField of config.yFields">
 
-        <!-- Y simple (Count sans agrégat ni stack) -->
         <!-- Y simple (Count ou métrique directe) -->
         <button *ngIf="!yField.aggregates?.length"
           type="button" class="organizer-submenu-item"
+          role="menuitemradio"
+          [attr.aria-checked]="isYActive(yField.id)"
           [class.active]="isYActive(yField.id)"
           [disabled]="yField.disabled"
           (click)="onYFieldSelect(yField.id)">
-          <span class="organizer-submenu-check">{{ isYActive(yField.id) ? '✓' : '' }}</span>
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isYActive(yField.id) ? '✓' : '' }}</span>
           {{ yField.label }}
         </button>
 
         <!-- Y avec agrégats → sous-menu -->
         <button *ngIf="yField.aggregates?.length"
           type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+          role="menuitem"
           [class.active]="isYActive(yField.id)"
           [disabled]="yField.disabled"
           [matMenuTriggerFor]="yAggSubMenu"
           [matMenuTriggerData]="{ yField: yField }"
           (mousedown)="$event.stopPropagation()">
-          <span class="organizer-submenu-check">{{ isYActive(yField.id) ? '✓' : '' }}</span>
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isYActive(yField.id) ? '✓' : '' }}</span>
           {{ yField.label }}
           <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
         </button>
@@ -292,16 +300,17 @@
 <!-- Sous-menu dynamique : entrées d'un sous-menu de l'axe X -->
 <mat-menu #xGroupSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-entry="entry">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let xField of entry.items"
+        [attr.aria-checked]="state?.selectedX === xField.id"
         [class.active]="state?.selectedX === xField.id"
         [disabled]="xField.disabled"
         (click)="onXFieldSelect(xField.id)">
-        <span class="organizer-submenu-check">{{ state?.selectedX === xField.id ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedX === xField.id ? '✓' : '' }}</span>
         {{ xField.label }}
       </button>
     </div>
@@ -311,16 +320,17 @@
 <!-- Sous-menu dynamique : variantes d'un champ X -->
 <mat-menu #xOptSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-xField="xField">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let option of xField.options"
+        [attr.aria-checked]="isXOptionActive(xField.id, option.id)"
         [class.active]="isXOptionActive(xField.id, option.id)"
         [disabled]="option.disabled"
         (click)="onXOptionSelect(xField.id, option.id)">
-        <span class="organizer-submenu-check">{{ isXOptionActive(xField.id, option.id) ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ isXOptionActive(xField.id, option.id) ? '✓' : '' }}</span>
         {{ option.label }}
       </button>
     </div>
@@ -330,15 +340,16 @@
 <!-- Sous-menu dynamique : agrégats d'un champ Y -->
 <mat-menu #yAggSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-yField="yField">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let agg of yField.aggregates"
+        [attr.aria-checked]="isYAggregateActive(yField.id, agg.id)"
         [class.active]="isYAggregateActive(yField.id, agg.id)"
         (click)="onYAggregateSelect(yField.id, agg.id)">
-        <span class="organizer-submenu-check">{{ isYAggregateActive(yField.id, agg.id) ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ isYAggregateActive(yField.id, agg.id) ? '✓' : '' }}</span>
         {{ agg.label }}
       </button>
     </div>
@@ -347,64 +358,75 @@
 
 <!-- Sous-menu : Champs table (toggle colonnes) -->
 <mat-menu #fieldsSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
+       (click)="$event.stopPropagation()">
     <button type="button" class="organizer-submenu-item"
+      role="menuitemcheckbox"
       *ngFor="let field of config.fields"
+      [attr.aria-checked]="isFieldVisible(field.id)"
       [class.active]="isFieldVisible(field.id)"
       (click)="onFieldToggle(field.id, !isFieldVisible(field.id))">
-      <span class="organizer-submenu-check">{{ isFieldVisible(field.id) ? '✓' : '' }}</span>      <span *ngIf="field.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(field.iconSvg)"></span>      <mat-icon *ngIf="field.icon && !field.iconSvg" class="organizer-submenu-icon" [fontSet]="field.iconFontSet ?? 'material-icons-outlined'">{{ field.icon }}</mat-icon>      {{ field.label }}
+      <span class="organizer-submenu-check" aria-hidden="true">{{ isFieldVisible(field.id) ? '✓' : '' }}</span>
+      <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: field }"></ng-container>
+      {{ field.label }}
     </button>
   </div>
 </mat-menu>
 
 <!-- Sous-menu : Grouper par -->
 <mat-menu #groupsSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
+       (click)="$event.stopPropagation()">
     <ng-container *ngFor="let entry of groupMenuEntries()">
-    <ng-container *ngIf="entry.item as group; else groupEntrySubmenu">
-    <button *ngIf="group.options?.length; else groupPlainItem" type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
-      [class.active]="state?.selectedGroupBy === group.id"
-      [matMenuTriggerFor]="groupFieldOptSubMenu"
-      [matMenuTriggerData]="{ group: group }"
-      (mousedown)="$event.stopPropagation()">
-      <span class="organizer-submenu-check">{{ state?.selectedGroupBy === group.id ? '✓' : '' }}</span>      <span *ngIf="group.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(group.iconSvg)"></span>      <mat-icon *ngIf="group.icon && !group.iconSvg" class="organizer-submenu-icon" [fontSet]="group.iconFontSet ?? 'material-icons-outlined'">{{ group.icon }}</mat-icon>      {{ group.label }}
-      <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
-    </button>
-    <ng-template #groupPlainItem>
-    <button type="button" class="organizer-submenu-item"
-      [class.active]="state?.selectedGroupBy === group.id"
-      (click)="onGroupBySelect(group.id)">
-      <span class="organizer-submenu-check">{{ state?.selectedGroupBy === group.id ? '✓' : '' }}</span>      <span *ngIf="group.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(group.iconSvg)"></span>      <mat-icon *ngIf="group.icon && !group.iconSvg" class="organizer-submenu-icon" [fontSet]="group.iconFontSet ?? 'material-icons-outlined'">{{ group.icon }}</mat-icon>      {{ group.label }}
-    </button>
-    </ng-template>
-    </ng-container>
-    <ng-template #groupEntrySubmenu>
-      <button type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
-        [class.active]="isGroupEntryActive(entry)"
-        [matMenuTriggerFor]="groupOptSubMenu"
-        [matMenuTriggerData]="{ entry: entry }"
-        (mousedown)="$event.stopPropagation()">
-        <span class="organizer-submenu-check">{{ isGroupEntryActive(entry) ? '✓' : '' }}</span>
-        <span *ngIf="entry.submenu?.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(entry.submenu?.iconSvg)"></span>
-        <mat-icon *ngIf="entry.submenu?.icon && !entry.submenu?.iconSvg" class="organizer-submenu-icon" [fontSet]="entry.submenu?.iconFontSet ?? 'material-icons-outlined'">{{ entry.submenu?.icon }}</mat-icon>
-        {{ entry.submenu?.label }}
-        <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
-      </button>
-    </ng-template>
+      <ng-container *ngIf="entry.item as group; else groupEntrySubmenu">
+        <button *ngIf="group.options?.length; else groupPlainItem" type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+          role="menuitem"
+          [class.active]="state?.selectedGroupBy === group.id"
+          [matMenuTriggerFor]="groupFieldOptSubMenu"
+          [matMenuTriggerData]="{ group: group }"
+          (mousedown)="$event.stopPropagation()">
+          <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedGroupBy === group.id ? '✓' : '' }}</span>
+          <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: group }"></ng-container>
+          {{ group.label }}
+          <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
+        </button>
+        <ng-template #groupPlainItem>
+          <button type="button" class="organizer-submenu-item"
+            role="menuitemradio"
+            [attr.aria-checked]="state?.selectedGroupBy === group.id"
+            [class.active]="state?.selectedGroupBy === group.id"
+            (click)="onGroupBySelect(group.id)">
+            <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedGroupBy === group.id ? '✓' : '' }}</span>
+            <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: group }"></ng-container>
+            {{ group.label }}
+          </button>
+        </ng-template>
+      </ng-container>
+      <ng-template #groupEntrySubmenu>
+        <button type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+          role="menuitem"
+          [class.active]="isGroupEntryActive(entry)"
+          [matMenuTriggerFor]="groupOptSubMenu"
+          [matMenuTriggerData]="{ entry: entry }"
+          (mousedown)="$event.stopPropagation()">
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isGroupEntryActive(entry) ? '✓' : '' }}</span>
+          <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: entry.submenu }"></ng-container>
+          {{ entry.submenu?.label }}
+          <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
+        </button>
+      </ng-template>
     </ng-container>
     <ng-container *ngIf="showStackToggle()">
       <mat-divider class="organizer-champs-divider"></mat-divider>
       <button type="button" class="organizer-submenu-item organizer-stack-toggle"
+        role="menuitemcheckbox"
+        [attr.aria-checked]="isStacked()"
         [class.active]="isStacked()"
         (click)="onStackToggle()">
-        <span class="organizer-submenu-check">{{ isStacked() ? '✓' : '' }}</span>
-        Empiler
+        <span class="organizer-submenu-check" aria-hidden="true">{{ isStacked() ? '✓' : '' }}</span>
+        {{ i18n.stack }}
       </button>
     </ng-container>
   </div>
@@ -413,16 +435,17 @@
 <!-- Sous-menu dynamique : options (granularité) d'un groupe de « Grouper par » -->
 <mat-menu #groupFieldOptSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-group="group">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let option of group.options"
+        [attr.aria-checked]="isGroupOptionActive(group.id, option.id)"
         [class.active]="isGroupOptionActive(group.id, option.id)"
         [disabled]="option.disabled"
         (click)="onGroupOptionSelect(group.id, option.id)">
-        <span class="organizer-submenu-check">{{ isGroupOptionActive(group.id, option.id) ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ isGroupOptionActive(group.id, option.id) ? '✓' : '' }}</span>
         {{ option.label }}
       </button>
     </div>
@@ -432,15 +455,16 @@
 <!-- Sous-menu dynamique : options d'un sous-menu de « Grouper par » -->
 <mat-menu #groupOptSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-entry="entry">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let group of entry.items"
+        [attr.aria-checked]="state?.selectedGroupBy === group.id"
         [class.active]="state?.selectedGroupBy === group.id"
         (click)="onGroupBySelect(group.id)">
-        <span class="organizer-submenu-check">{{ state?.selectedGroupBy === group.id ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedGroupBy === group.id ? '✓' : '' }}</span>
         {{ group.label }}
       </button>
     </div>
@@ -449,41 +473,47 @@
 
 <!-- Sous-menu : Filtrer par -->
 <mat-menu #slicesSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
+       (click)="$event.stopPropagation()">
     <ng-container *ngFor="let entry of slicesMenuEntries()">
-    <ng-container *ngIf="entry.item as slice; else sliceEntrySubmenu">
-    <button *ngIf="slice.options?.length; else slicePlainItem" type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
-      [class.active]="state?.selectedSlices?.includes(slice.id)"
-      [matMenuTriggerFor]="sliceFieldOptSubMenu"
-      [matMenuTriggerData]="{ slice: slice }"
-      (mousedown)="$event.stopPropagation()">
-      <span class="organizer-submenu-check">{{ state?.selectedSlices?.includes(slice.id) ? '✓' : '' }}</span>      <span *ngIf="slice.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(slice.iconSvg)"></span>      <mat-icon *ngIf="slice.icon && !slice.iconSvg" class="organizer-submenu-icon" [fontSet]="slice.iconFontSet ?? 'material-icons-outlined'">{{ slice.icon }}</mat-icon>      {{ slice.label }}
-      <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
-    </button>
-    <ng-template #slicePlainItem>
-    <button type="button" class="organizer-submenu-item"
-      [class.active]="state?.selectedSlices?.includes(slice.id)"
-      (click)="onSliceClick(slice.id)">
-      <span class="organizer-submenu-check">{{ state?.selectedSlices?.includes(slice.id) ? '✓' : '' }}</span>      <span *ngIf="slice.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(slice.iconSvg)"></span>      <mat-icon *ngIf="slice.icon && !slice.iconSvg" class="organizer-submenu-icon" [fontSet]="slice.iconFontSet ?? 'material-icons-outlined'">{{ slice.icon }}</mat-icon>      {{ slice.label }}
-    </button>
-    </ng-template>
-    </ng-container>
-    <ng-template #sliceEntrySubmenu>
-      <button type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
-        [class.active]="isSliceEntryActive(entry)"
-        [matMenuTriggerFor]="sliceOptSubMenu"
-        [matMenuTriggerData]="{ entry: entry }"
-        (mousedown)="$event.stopPropagation()">
-        <span class="organizer-submenu-check">{{ isSliceEntryActive(entry) ? '✓' : '' }}</span>
-        <span *ngIf="entry.submenu?.iconSvg" class="organizer-submenu-icon organizer-submenu-icon-svg" [innerHTML]="svgHtml(entry.submenu?.iconSvg)"></span>
-        <mat-icon *ngIf="entry.submenu?.icon && !entry.submenu?.iconSvg" class="organizer-submenu-icon" [fontSet]="entry.submenu?.iconFontSet ?? 'material-icons-outlined'">{{ entry.submenu?.icon }}</mat-icon>
-        {{ entry.submenu?.label }}
-        <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
-      </button>
-    </ng-template>
+      <ng-container *ngIf="entry.item as slice; else sliceEntrySubmenu">
+        <button *ngIf="slice.options?.length; else slicePlainItem" type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+          role="menuitem"
+          [class.active]="state?.selectedSlices?.includes(slice.id)"
+          [matMenuTriggerFor]="sliceFieldOptSubMenu"
+          [matMenuTriggerData]="{ slice: slice }"
+          (mousedown)="$event.stopPropagation()">
+          <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedSlices?.includes(slice.id) ? '✓' : '' }}</span>
+          <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: slice }"></ng-container>
+          {{ slice.label }}
+          <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
+        </button>
+        <ng-template #slicePlainItem>
+          <button type="button" class="organizer-submenu-item"
+            role="menuitemcheckbox"
+            [attr.aria-checked]="!!state?.selectedSlices?.includes(slice.id)"
+            [class.active]="state?.selectedSlices?.includes(slice.id)"
+            (click)="onSliceClick(slice.id)">
+            <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedSlices?.includes(slice.id) ? '✓' : '' }}</span>
+            <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: slice }"></ng-container>
+            {{ slice.label }}
+          </button>
+        </ng-template>
+      </ng-container>
+      <ng-template #sliceEntrySubmenu>
+        <button type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
+          role="menuitem"
+          [class.active]="isSliceEntryActive(entry)"
+          [matMenuTriggerFor]="sliceOptSubMenu"
+          [matMenuTriggerData]="{ entry: entry }"
+          (mousedown)="$event.stopPropagation()">
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isSliceEntryActive(entry) ? '✓' : '' }}</span>
+          <ng-container *ngTemplateOutlet="itemIcon; context: { $implicit: entry.submenu }"></ng-container>
+          {{ entry.submenu?.label }}
+          <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
+        </button>
+      </ng-template>
     </ng-container>
   </div>
 </mat-menu>
@@ -491,16 +521,17 @@
 <!-- Sous-menu dynamique : options (granularité) d'un filtre de « Filtrer par » -->
 <mat-menu #sliceFieldOptSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-slice="slice">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemradio"
         *ngFor="let option of slice.options"
+        [attr.aria-checked]="isSliceOptionActive(slice.id, option.id)"
         [class.active]="isSliceOptionActive(slice.id, option.id)"
         [disabled]="option.disabled"
         (click)="onSliceOptionSelect(slice.id, option.id)">
-        <span class="organizer-submenu-check">{{ isSliceOptionActive(slice.id, option.id) ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ isSliceOptionActive(slice.id, option.id) ? '✓' : '' }}</span>
         {{ option.label }}
       </button>
     </div>
@@ -510,15 +541,16 @@
 <!-- Sous-menu dynamique : options d'un sous-menu de « Filtrer par » -->
 <mat-menu #sliceOptSubMenu="matMenu" class="organizer-submenu-panel">
   <ng-template matMenuContent let-entry="entry">
-    <div class="organizer-submenu"
+    <div class="organizer-submenu" organizerMenuNav
          (mousedown)="$event.stopPropagation()"
-         (click)="$event.stopPropagation()"
-         (keydown)="$event.stopPropagation()">
+         (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
+        role="menuitemcheckbox"
         *ngFor="let slice of entry.items"
+        [attr.aria-checked]="!!state?.selectedSlices?.includes(slice.id)"
         [class.active]="state?.selectedSlices?.includes(slice.id)"
         (click)="onSliceClick(slice.id)">
-        <span class="organizer-submenu-check">{{ state?.selectedSlices?.includes(slice.id) ? '✓' : '' }}</span>
+        <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedSlices?.includes(slice.id) ? '✓' : '' }}</span>
         {{ slice.label }}
       </button>
     </div>
@@ -527,16 +559,17 @@
 
 <!-- Sous-menu : Template -->
 <mat-menu #templateSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
+       (click)="$event.stopPropagation()">
     <button type="button" class="organizer-submenu-item"
+      role="menuitemradio"
       *ngFor="let tmpl of config.templates"
+      [attr.aria-checked]="state?.selectedTemplate === tmpl.id"
       [class.active]="state?.selectedTemplate === tmpl.id"
       [title]="tmpl.description || ''"
       (click)="onTemplateSelect(tmpl.id)">
-      <span class="organizer-submenu-check">{{ state?.selectedTemplate === tmpl.id ? '✓' : '' }}</span>
+      <span class="organizer-submenu-check" aria-hidden="true">{{ state?.selectedTemplate === tmpl.id ? '✓' : '' }}</span>
       <mat-icon *ngIf="tmpl.icon" class="organizer-submenu-icon">{{ tmpl.icon }}</mat-icon>
       {{ tmpl.label }}
     </button>
@@ -545,22 +578,20 @@
 
 <!-- Sous-menu : Préférences -->
 <mat-menu #preferencesSubMenu="matMenu" class="organizer-submenu-panel">
-  <div class="organizer-submenu"
+  <div class="organizer-submenu" organizerMenuNav
        (mousedown)="$event.stopPropagation()"
-       (click)="$event.stopPropagation()"
-       (keydown)="$event.stopPropagation()">
-    <button type="button" class="organizer-submenu-item" (click)="onPreferencesEdit()">
-      <span class="organizer-submenu-check"></span>
-      <mat-icon class="organizer-submenu-icon">edit</mat-icon>Éditer
+       (click)="$event.stopPropagation()">
+    <button *ngIf="config.onPreferencesEdit" type="button" class="organizer-submenu-item" role="menuitem" (click)="onPreferencesEdit()">
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
+      <mat-icon class="organizer-submenu-icon">edit</mat-icon>{{ i18n.preferencesEdit }}
     </button>
-    <button type="button" class="organizer-submenu-item" (click)="onPreferencesSave()">
-      <span class="organizer-submenu-check"></span>
-      <mat-icon class="organizer-submenu-icon">save</mat-icon>Sauvegarder
+    <button type="button" class="organizer-submenu-item" role="menuitem" (click)="onPreferencesSave()">
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
+      <mat-icon class="organizer-submenu-icon">save</mat-icon>{{ i18n.preferencesSave }}
     </button>
-    <button type="button" class="organizer-submenu-item" [disabled]="!config.hasSavedPreferences" (click)="onPreferencesClear()">
-      <span class="organizer-submenu-check"></span>
-      <mat-icon class="organizer-submenu-icon">delete_outline</mat-icon>Réinitialiser
+    <button type="button" class="organizer-submenu-item" role="menuitem" [disabled]="!config.hasSavedPreferences" (click)="onPreferencesClear()">
+      <span class="organizer-submenu-check" aria-hidden="true"></span>
+      <mat-icon class="organizer-submenu-icon">delete_outline</mat-icon>{{ i18n.preferencesClear }}
     </button>
   </div>
 </mat-menu>
-

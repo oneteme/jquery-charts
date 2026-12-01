@@ -1,0 +1,21 @@
+<section class="timeline-demo">
+  <h1>jquery-timeline</h1>
+  <p>
+    Bibliothèque de timeline basée sur <code>vis-timeline</code>, intégrée à l'écosystème jquery
+    (Organizer, barre de recherche, styles par défaut).
+  </p>
+  <p class="timeline-demo-status">
+    Recherche, légende, Organizer (regroupement, export, préférences), windowing et thème par défaut.
+    <a routerLink="/api/timeline">Référence de l'API →</a>
+  </p>
+
+  <div class="timeline-demo-actions">
+    <button type="button" (click)="addTask()">Ajouter une tâche</button>
+    <button type="button" (click)="loadMany()">Charger 2000 tâches</button>
+    <span>Items visibles dans la fenêtre : {{ visibleCount }} / {{ tasks.length }}</span>
+    <span *ngIf="lastClick">Dernier clic : {{ lastClick }}</span>
+  </div>
+
+  <jquery-timeline [config]="config" [data]="tasks" (itemClick)="onItemClick($event)"
+                   (timelineReady)="onReady($event)" (rangeChange)="onRangeChange()"></jquery-timeline>
+</section>

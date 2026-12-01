@@ -36,7 +36,9 @@
               "highcharts/modules/heatmap",
               "highcharts/modules/no-data-to-display",
               "highcharts/modules/offline-exporting",
-              "highcharts/modules/treemap"
+              "highcharts/modules/treemap",
+              "vis-data",
+              "vis-timeline"
             ],
             "inlineStyleLanguage": "scss",
             "assets": [
@@ -286,6 +288,36 @@
           "builder": "@angular-devkit/build-angular:karma",
           "options": {
             "tsConfig": "projects/oneteme/jquery-organizer/tsconfig.spec.json",
+            "polyfills": ["zone.js", "zone.js/testing"]
+          }
+        }
+      }
+    },
+    "@oneteme/jquery-timeline": {
+      "projectType": "library",
+      "root": "projects/oneteme/jquery-timeline",
+      "sourceRoot": "projects/oneteme/jquery-timeline/src",
+      "prefix": "lib",
+      "architect": {
+        "build": {
+          "builder": "@angular-devkit/build-angular:ng-packagr",
+          "options": {
+            "project": "projects/oneteme/jquery-timeline/ng-package.json"
+          },
+          "configurations": {
+            "production": {
+              "tsConfig": "projects/oneteme/jquery-timeline/tsconfig.lib.prod.json"
+            },
+            "development": {
+              "tsConfig": "projects/oneteme/jquery-timeline/tsconfig.lib.json"
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "test": {
+          "builder": "@angular-devkit/build-angular:karma",
+          "options": {
+            "tsConfig": "projects/oneteme/jquery-timeline/tsconfig.spec.json",
             "polyfills": ["zone.js", "zone.js/testing"]
           }
         }

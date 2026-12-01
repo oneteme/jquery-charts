@@ -1,0 +1,23 @@
+:host {
+  display: block;
+  min-height: 100%;
+  background: #f4f7f7;
+  color: #18323a;
+}
+
+.timeline-demo {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 2.5rem clamp(1rem, 3vw, 3.5rem) 3rem;
+}
+
+.timeline-demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.timeline-demo-status {
+  color: #5b7078;
+}

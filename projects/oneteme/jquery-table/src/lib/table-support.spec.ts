@@ -102,6 +102,11 @@ describe('ExportManager', () => {
     expect(text).toBe('Identifiant,name\n1,"a,b"\n2,"dit ""oui"""\n3,"l1\nl2"');
   });
 
+  it('neutralise les textes interprétables comme une formule sans toucher aux nombres', async () => {
+    const text = await run([{ id: -5, name: '=SUM(A1)' }, { id: 2, name: '@cmd' }, { id: 3, name: '-1+1' }], { enabled: true });
+    expect(text!.split('\n')).toEqual(['Identifiant,name', "-5,'=SUM(A1)", "2,'@cmd", "3,'-1+1"]);
+  });
+
   it('nomme le fichier avec l\'extension .csv', async () => {
     await run([], { enabled: true, filename: 'rapport' });
     expect(download).toBe('rapport.csv');

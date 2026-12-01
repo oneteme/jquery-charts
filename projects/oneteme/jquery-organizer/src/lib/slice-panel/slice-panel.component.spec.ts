@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { SlicePanelComponent, SlicePanelFilters } from './slice-panel.component';
 import { SliceColumnDef, SliceConfig } from './slice-panel.model';
+import { ORGANIZER_I18N } from '../organizer-i18n.token';
 
 interface Row { id: number; status?: string | null; team?: string | null; score?: number }
 
@@ -435,6 +436,17 @@ describe('SlicePanelComponent', () => {
       fixture.detectChanges();
       expect(matching(lastFilter())).toEqual([1, 3]);
       expect(fixture.debugElement.query(By.css('.slice-item.active')).nativeElement.textContent).toContain('OK');
+    });
+
+    it('libellés : « Vide » par défaut, remplaçable via ORGANIZER_I18N', () => {
+      TestBed.configureTestingModule({
+        providers: [{ provide: ORGANIZER_I18N, useValue: { emptyCategory: 'Empty', filterBlockDefaultTitle: 'Filter', removeFilter: (t: string) => `Remove ${t}` } }],
+      });
+      const { fixture } = setup({ sliceConfigs: [{ columnKey: 'status' }] });
+      const text = fixture.nativeElement.textContent.replace(/\s+/g, '');
+      expect(text).toContain('Empty1');
+      expect(text).not.toContain('Vide');
+      expect(fixture.nativeElement.querySelector('.slice-title').textContent).toContain('Filter');
     });
 
     it('masque les effectifs avec showCounts=false', () => {

@@ -20,6 +20,8 @@ export interface OrganizerPanelConfig<TField extends OrganizerFieldDef = Organiz
   fields: TField[];
   sliceConfigs: SliceConfig<any>[];
   noneLabel?: string;
+  /** Libellé de « Filtrer par » quand plusieurs filtres sont actifs ; « N actifs » par défaut. */
+  activeCountLabel?: (count: number) => string;
   defaultGroupBy?: string | null;
 }
 

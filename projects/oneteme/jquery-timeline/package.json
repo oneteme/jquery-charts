@@ -1,0 +1,25 @@
+{
+  "name": "@oneteme/jquery-timeline",
+  "version": "0.0.1",
+  "description": "jquery timeline lib",
+  "homepage": "https://github.com/oneteme/jquery-charts",
+  "bugs": "https://github.com/oneteme/jquery-charts/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oneteme/jquery-charts.git"
+  },
+  "peerDependencies": {
+    "@angular/common": ">=16.1.0",
+    "@angular/core": ">=16.1.0",
+    "@angular/material": "^16.1.0",
+    "@angular/cdk": "^16.1.0",
+    "vis-timeline": "^7.7.3 || ^8.0.0",
+    "vis-data": "^7.1.9 || ^8.0.0",
+    "@oneteme/jquery-core": "^0.0.41",
+    "@oneteme/jquery-organizer": "^0.0.14"
+  },
+  "dependencies": {
+    "tslib": "^2.3.0"
+  },
+  "sideEffects": false
+}

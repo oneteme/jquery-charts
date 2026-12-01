@@ -1,5 +1,6 @@
 export * from './lib/organizer-button/organizer-button.component';
 export * from './lib/organizer-button/organizer-button.module';
+export * from './lib/organizer-i18n.token';
 export * from './lib/slice-panel/slice-panel.component';
 export * from './lib/slice-panel/slice-panel.model';
 export * from './lib/models/organizer-config.interface';

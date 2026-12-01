@@ -1,4 +1,4 @@
-﻿# @oneteme/jquery-table
+# @oneteme/jquery-table
 
 Bibliothèque Angular qui encapsule Angular Material Table avec une API orientée configuration runtime.
 
@@ -157,7 +157,7 @@ interface TableProvider<T = any> {
   export?:       TableExportConfig<T>;
   lazyLoader?:   (lazyColumns: string[]) => Observable<T[]>;  // Charge les colonnes lazy (lignes complètes)
   preferences?:  TablePreferencesConfig;  // Sauvegarde dans localStorage
-  pinning?:      TablePinningConfig;      // Épinglage d'une colonne à gauche (activé par défaut)
+  pinning?:      TablePinningConfig;      // Épinglage de colonnes à gauche (activé par défaut)
   columnMinWidth?: number;                // Largeur minimale en px des colonnes sans minWidth ni width (aucune valeur par défaut)
 
   defaultSort?:     { active: string; direction: 'asc' | 'desc' };
@@ -234,6 +234,20 @@ interface TableSearchConfig {
   searchColumns?: string[];   // Restreint la recherche à ces clés de colonnes
 }
 ```
+
+**Syntaxe de la recherche** (insensible à la casse et aux accents) :
+
+| Saisie | Effet |
+|---|---|
+| `get users` | Tous les mots doivent être présents, dans n'importe quelles colonnes (ET) |
+| `"get users"` | Expression exacte |
+| `-ko` | Exclut les lignes contenant ce mot (`-"deux mots"` accepté) |
+| `statut:ko` | Limite le critère à une colonne, désignée par sa `key`, son `header` ou son `header` sans espaces |
+| `-statut:ko` | Exclusion ciblée sur une colonne |
+
+Un préfixe `nom:` n'est interprété que si `nom` est une colonne connue : `17:54` ou `http://x` restent de simples textes. `searchColumns` ne restreint que les critères globaux ; un `colonne:` explicite peut viser n'importe quelle colonne. Un `colonne:` sans valeur (saisie en cours) est ignoré.
+
+**Retour visuel.** Les termes trouvés sont surlignés dans les cellules (CSS Custom Highlight API, sans toucher au DOM : fonctionne aussi avec `jqtCellDef`) ; la couleur se règle avec `--jqt-search-highlight-bg`. Sur un navigateur sans cette API, seul le surlignage disparaît. Pendant une recherche, le compteur affiche `résultats / total` (total = lignes après les slices, avant la recherche). Si la recherche ne trouve rien, le tableau l'indique et propose de l'effacer. Une petite icône prévient quand des colonnes `lazy` non chargées sont ignorées par la recherche.
 
 ### `TablePaginationConfig`
 
@@ -324,6 +338,9 @@ pagination: {
 ```
 
 Comportements inclus :
+- Les groupes portent la valeur **affichée** de la colonne (`value`), jamais sa valeur de tri (`sortValue`) ; les lignes sans valeur forment un groupe « (vide) » (`i18n.groupEmpty`)
+- Ordre des groupes cohérent avec le tri des colonnes : insensible à la casse et aux accents, numérique (`lot 2` avant `lot 10`)
+- Regroupement calculé en un passage, mis en cache tant que les lignes ne changent pas ; les lignes d'un groupe ne sont triées qu'à son ouverture
 - Groupes pliables/dépliables individuellement
 - Pagination indépendante par groupe
 - Tri des entêtes de groupe (asc / desc)
@@ -576,6 +593,7 @@ jquery-table {
 
   /* Accent & danger */
   --jqt-primary-color:     #1d4ed8;
+  --jqt-search-highlight-bg: rgba(250, 204, 21, 0.32);  /* surlignage des termes recherchés */
   --jqt-danger-color:      #dc2626;
 
   /* Header / footer */
@@ -630,6 +648,8 @@ const table: TableProvider<Row> = {
 
 Les variables CSS sont héritées par le tableau, son panneau de slices et son Organizer. Elles permettent notamment de réduire le header/footer, d'ajuster la largeur et la densité des filtres, et de modifier le bouton sans cibler les classes internes Angular Material.
 
+**Structure du DOM.** L'en-tête est rendu dans sa propre `<table>` (`.table-head-viewport`), hors du conteneur de scroll `.table-body-scroll` : la scrollbar verticale ne recouvre donc plus l'en-tête. Les deux tables partagent les mêmes `<col>` pour garder les colonnes alignées, et le défilement horizontal de l'en-tête suit celui du body (transform, voir « Synchronisation du défilement »). Les sélecteurs `th.mat-mdc-header-cell` / `.mat-mdc-header-row` restent valides ; seuls ceux qui supposaient l'en-tête à l'intérieur de `.table-body-scroll` sont à adapter.
+
 ---
 
 ## Utilitaires exportés
@@ -654,7 +674,7 @@ import { normalizeCellValue, humanizeKey, getFrenchPaginatorIntl } from '@onetem
 ## Fonctionnalité — Préférences (`TablePreferencesConfig`)
 
 Ajoute un sous-menu **Préférences** dans le menu View permettant :
-- **Mode édition** : redimensionner et réordonner les colonnes à la souris
+- **Mode édition** : redimensionner les colonnes (poignée de 10 px sur le bord droit, largeur affichée en direct ; double-clic : ajuster au contenu ; Alt + double-clic : réinitialiser ; au clavier, ←/→ ±10 px, Maj ±40 px, Entrée = ajuster, Début = réinitialiser) et les réordonner à la souris (glisser l'en-tête entier, pastille d'aperçu et trait d'insertion sur le bord de dépôt) ou au clavier (← / → sur la poignée de déplacement). Une barre « Mode édition » remplace la barre d'outils avec **Annuler** (restaure l'ordre et les largeurs d'avant l'édition) et **Terminer** (conserve les changements) ; Échap annule le geste en cours (resize/drag), sinon annule l'édition. Les lignes restent rendues à l'identique, estompées et inertes. L'épinglage est indisponible pendant l'édition : les colonnes épinglées sont libérées à l'entrée (et rétablies par **Annuler**). Nouvelle clé i18n : `preferencesEditCancel`.
 - **Enregistrer** : persiste la configuration dans le `localStorage` (colonnes visibles, ordre, largeurs, tri, group by, filtres slice, nombre de lignes par page et par groupe)
 - **Effacer** : supprime la configuration sauvegardée
 
@@ -683,24 +703,32 @@ Le nombre de lignes (`pageSize` en mode normal, `groupPageSize` en mode Group by
 
 ---
 
-## Fonctionnalité — Épinglage de colonne (`TablePinningConfig`)
+## Fonctionnalité — Épinglage de colonnes (`TablePinningConfig`)
 
 Activée par défaut. Un bouton punaise (`push_pin`) est placé à gauche du titre de chaque en-tête (le tri reste à droite). Pour la désactiver : `pinning: { enabled: false }`.
 
 - Le bouton n'apparaît que lorsque le tableau défile horizontalement (débordement de largeur, mesuré en continu).
 - Si la colonne possède une icône, le bouton la recouvre au survol de l'en-tête.
-- Une seule colonne peut être épinglée à la fois. Elle est placée en première position et reste visible lors du défilement horizontal, au-dessus des autres en-têtes et cellules.
-- Tant qu'une colonne est épinglée, les boutons des autres colonnes sont désactivés : il faut d'abord désépingler la colonne active.
-- Un second clic sur la punaise de la colonne épinglée la désépingle et la remet à sa position d'origine (mémorisée au moment de l'épinglage).
-- Si la colonne épinglée est masquée, l'épingle est retirée.
-- L'épingle est sauvegardée avec les préférences (`pinnedColumn`) lorsque `preferences` est activé et que l'utilisateur enregistre. Après restauration, la position d'origine n'est pas connue : le désépinglage laisse la colonne en place.
+- Plusieurs colonnes peuvent être épinglées (3 au maximum par défaut, `maxColumns`). Elles sont placées en tête, dans l'ordre d'épinglage, et restent visibles lors du défilement horizontal, au-dessus des autres en-têtes et cellules. Une fois la limite atteinte, les boutons des autres colonnes sont désactivés.
+- Un second clic sur la punaise d'une colonne épinglée la désépingle et la remet à sa position d'origine parmi les colonnes non épinglées (mémorisée au moment de l'épinglage).
+- Si une colonne épinglée est masquée, son épingle est retirée.
+- Les épingles sont sauvegardées avec les préférences (`pinnedColumns`, plus `pinnedColumn` = première colonne épinglée, lu seul pour les préférences enregistrées avant l'épinglage multiple) lorsque `preferences` est activé et que l'utilisateur enregistre. Après restauration, la position d'origine n'est pas connue : le désépinglage laisse la colonne en place.
+- Le mode édition libère les épingles à l'entrée ; **Annuler** les rétablit.
+- Techniquement, chaque cellule du body est `sticky` avec un `left` égal à la largeur cumulée des colonnes épinglées qui la précèdent (mesurée et publiée sur `.table-frame` via `--jqt-pin-<rang>`) ; en-tête, voir « Synchronisation du défilement » ci-dessous.
 
 ```ts
 interface TablePinningConfig {
   /** Affiche le bouton d'épinglage dans chaque en-tête (visible seulement si le tableau défile horizontalement). Par défaut : true. */
   enabled?: boolean;
+  /** Nombre maximal de colonnes épinglées simultanément. Par défaut : 3. */
+  maxColumns?: number;
 }
 ```
+
+### Synchronisation du défilement et ombres d'indication
+
+- L'en-tête n'est plus synchronisé par copie de `scrollLeft` : le handler de scroll du body publie `--jqt-scroll-x` et la table d'en-tête est translatée de `-scrollLeft` (`transform`, sans layout, dans le même frame). Les en-têtes épinglés compensent par `+scrollLeft` pour rester fixes à l'écran. Un défilement de l'en-tête provoqué par le focus clavier est reporté sur le body.
+- Une ombre légère (`.scroll-shadow-left` / `.scroll-shadow-right`) apparaît sur le bord droit tant qu'il reste des colonnes cachées, et à gauche après un défilement ; le bord gauche suit la limite des colonnes épinglées. Couleur personnalisable via `--jqt-scroll-shadow-color`.
 
 ### Largeur minimale commune (`columnMinWidth`)
 

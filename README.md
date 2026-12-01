@@ -41,6 +41,7 @@
 | [`@oneteme/jquery-echarts`](https://www.npmjs.com/package/@oneteme/jquery-echarts) | Renderer -- [Apache ECharts](https://echarts.apache.org/) *(beta)* | [![npm](https://img.shields.io/npm/v/@oneteme/jquery-echarts/beta.svg)](https://www.npmjs.com/package/@oneteme/jquery-echarts) |
 | [`@oneteme/jquery-table`](https://www.npmjs.com/package/@oneteme/jquery-table) | Declarative table built on Angular Material | [![npm](https://img.shields.io/npm/v/@oneteme/jquery-table.svg)](https://www.npmjs.com/package/@oneteme/jquery-table) |
 | [`@oneteme/jquery-organizer`](projects/oneteme/jquery-organizer) | UI controls for data exploration: indicator/group/filter selection with auto-scaling units | [![npm](https://img.shields.io/npm/v/@oneteme/jquery-organizer.svg)](https://www.npmjs.com/package/@oneteme/jquery-organizer) |
+| [`@oneteme/jquery-timeline`](projects/oneteme/jquery-timeline) | Declarative timeline built on [vis-timeline](https://visjs.github.io/vis-timeline/) *(in development)* | [![npm](https://img.shields.io/npm/v/@oneteme/jquery-timeline.svg)](https://www.npmjs.com/package/@oneteme/jquery-timeline) |
 
 All renderers share the same `@oneteme/jquery-core` configuration API. Switching from one renderer to another requires only changing the imported package.
 
@@ -91,7 +92,9 @@ npm install @oneteme/jquery-core @oneteme/jquery-table
 
 # UI controls for data exploration (organizer)
 npm install @oneteme/jquery-core @oneteme/jquery-organizer
-```
+
+# Timeline component (vis-timeline)
+npm install @oneteme/jquery-core @oneteme/jquery-organizer @oneteme/jquery-timeline vis-timeline vis-data
 
 ---
 
@@ -117,6 +120,7 @@ npm run b2   # jquery-apexcharts
 npm run b3   # jquery-table
 npm run b4   # jquery-echarts
 npm run b5   # jquery-organizer
+npm run b6   # jquery-timeline
 ```
 
 Build all libraries and start the application in watch mode:
@@ -139,6 +143,7 @@ jquery-charts/
 |       +-- jquery-echarts/      # Apache ECharts renderer (beta)
 |       +-- jquery-table/        # Angular Material table component
 |       +-- jquery-organizer/    # UI controls for data exploration & filtering
+|       +-- jquery-timeline/     # vis-timeline wrapper (search, organizer, default theme)
 |
 +-- src/                         # Demo application
     +-- app/

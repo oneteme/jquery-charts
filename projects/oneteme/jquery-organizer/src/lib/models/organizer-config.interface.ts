@@ -2,7 +2,6 @@ import { Observable } from 'rxjs';
 import { SliceConfig } from '../slice-panel/slice-panel.model';
 import { UnitConfig } from '@oneteme/jquery-core';
 
-export type FieldState = 'ready' | 'loading' | 'error';
 /** Police des icônes de colonne ; `material-icons-outlined` par défaut, comme dans l'en-tête du tableau. */
 export type OrganizerIconFontSet = 'material-icons-outlined' | 'material-symbols-outlined';
 export interface OrganizerViewField {
@@ -13,7 +12,6 @@ export interface OrganizerViewField {
   /** Icône SVG (markup brut), prioritaire sur `icon`. */
   iconSvg?: string;
   visible?: boolean;
-  state?: FieldState;
 }
 
 export interface OrganizerXOption {
@@ -131,7 +129,6 @@ export interface OrganizerConfig {
   templates?: OrganizerTemplate[];
   chartTypes?: OrganizerChartType[];
 
-  onFetchFieldData?: (fieldId: string) => Promise<string[] | Record<string, any>[]>;
   onFetchSliceData?: (filterKey: string) => Observable<any[]> | Promise<any[]>;
   /**
    * Convertit la sélection de clés d'un slice lorsque la variante de l'axe X change (ex. jour → heure).
@@ -165,8 +162,6 @@ export interface OrganizerConfig {
   onPreferencesClear?: () => void;
 
   showReset?: boolean;
-  menuPosition?: 'above' | 'below';
-  menuClass?: string;
   buttonLabel?: string;
   buttonIcon?: string;
   showButtonIcon?: boolean;

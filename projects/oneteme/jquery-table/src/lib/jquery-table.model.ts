@@ -169,6 +169,8 @@ export interface TablePreferencesConfig {
 export interface TablePinningConfig {
   /** Affiche le bouton d'épinglage dans chaque en-tête (visible seulement si le tableau défile horizontalement). Par défaut : `true`. */
   enabled?: boolean;
+  /** Nombre maximal de colonnes épinglées simultanément à gauche. Par défaut : `3`. */
+  maxColumns?: number;
 }
 
 /** Snapshot de configuration persisté dans le localStorage. */
@@ -187,7 +189,9 @@ export interface SavedTableConfig {
   visibleColumns?: string[];
   /** Largeurs de colonnes en pixels, indexées par clé. */
   columnWidths?: Record<string, number>;
-  /** Clé de la colonne épinglée à gauche. `null` = aucune. Absent = non sauvegardé. */
+  /** Clés des colonnes épinglées à gauche, dans l'ordre d'épinglage. Absent = non sauvegardé. */
+  pinnedColumns?: string[];
+  /** Première colonne épinglée, conservée pour la compatibilité avec les préférences enregistrées avant l'épinglage multiple. `null` = aucune. */
   pinnedColumn?: string | null;
   /** Panneau slice replié ou non. */
   slicePanelCollapsed?: boolean;

@@ -300,7 +300,7 @@ export class OrganizerFacade<TField extends OrganizerFieldDef = OrganizerFieldDe
       this.sliceBy.activeLabel = this.sliceBy.activeDynamicFields[0]?.header || '1';
       return;
     }
-    this.sliceBy.activeLabel = `${total} actifs`;
+    this.sliceBy.activeLabel = this._panelConfig.activeCountLabel?.(total) ?? `${total} actifs`;
   }
 
   private _uniqueByKey(fields: TField[]): TField[] {

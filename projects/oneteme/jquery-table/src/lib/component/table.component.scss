@@ -35,7 +35,7 @@
   --jqt-danger-border:      #fca5a5;  // bordure bouton reset au survol
 
   // Header & cellules (Angular Material)
-  --jqt-header-bg:          #f5f5f5;      // fond des cellules d'en-tête (doit être opaque pour sticky)
+  --jqt-header-bg:          #f5f5f5;      // fond des cellules d'en-tête (aussi appliqué à la zone de la scrollbar)
   --jqt-header-text-color:  #374151;      // texte des cellules d'en-tête
   --jqt-header-height:      56px;         // hauteur des lignes d'en-tête
   --jqt-header-cell-padding-y: 0px;       // espacement vertical des cellules d'en-tête
@@ -147,15 +147,78 @@
   flex-direction: column;
 }
 
-.table-body-scroll {
+.table-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 0;
-  overflow-x: auto;
-  overflow-y: auto;
   min-height: 0;
   border-top: 1px solid var(--jqt-border-color);
   border-right: 1px solid var(--jqt-border-color);
   border-left: 1px solid var(--jqt-border-color);
   border-radius: 8px 8px 0 0;
+  overflow: hidden;
+}
+
+// En-tête hors du scroll vertical : sa largeur utile suit celle du body (scrollbar exclue). Son défilement horizontal
+// est une transform pilotée par --jqt-scroll-x (posée dans le handler de scroll du body, donc dans le même frame).
+// L'ombre peint la zone de la scrollbar aux couleurs de l'en-tête.
+.table-head-viewport {
+  flex: 0 0 auto;
+  overflow: hidden;
+  margin-right: var(--jqt-scrollbar-width, 0px);
+  background: var(--jqt-header-bg);
+  box-shadow: var(--jqt-scrollbar-width, 0px) 0 0 0 var(--jqt-header-bg);
+}
+
+.jquery-table-head {
+  transform: translate3d(calc(-1 * var(--jqt-scroll-x, 0px)), 0, 0);
+  will-change: transform;
+}
+
+// Ombres d'indication de défilement : le bord gauche suit la zone épinglée, le bord droit s'arrête avant la scrollbar. Posées dans .table-body-area, elles ne recouvrent pas l'en-tête (sinon la zone au-dessus de la scrollbar paraît détachée).
+.scroll-shadow {
+  position: absolute;
+  top: 0;
+  bottom: var(--jqt-hscrollbar-height, 0px);
+  width: 22px;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .15s ease;
+}
+
+.scroll-shadow-left {
+  left: var(--jqt-pin-total, 0px);
+  background: linear-gradient(to right, var(--jqt-scroll-shadow-color, rgba(0, 0, 0, .07)), color-mix(in srgb, var(--jqt-scroll-shadow-color, rgba(0, 0, 0, .07)) 30%, transparent) 40%, transparent);
+}
+
+.scroll-shadow-right {
+  right: var(--jqt-scrollbar-width, 0px);
+  background: linear-gradient(to left, var(--jqt-scroll-shadow-color, rgba(0, 0, 0, .07)), color-mix(in srgb, var(--jqt-scroll-shadow-color, rgba(0, 0, 0, .07)) 30%, transparent) 40%, transparent);
+}
+
+.table-frame.has-scroll-left .scroll-shadow-left,
+.table-frame.has-scroll-right .scroll-shadow-right {
+  opacity: 1;
+}
+
+// Séparateur en-tête / données : posé ici (pleine largeur, scrollbar comprise) plutôt que sur les cellules d'en-tête,
+// pour être identique à la bordure du footer.
+.table-body-area {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--jqt-border-color);
+}
+
+.table-body-scroll {
+  flex: 1 1 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  min-height: 0;
 
   scrollbar-width: thin;
   scrollbar-color: var(--jqt-border-color) transparent;
@@ -166,23 +229,53 @@
 
 .table-body-overlay {
   position: absolute;
-  top: var(--actual-header-height, 56px);
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--jqt-surface-color);
-  border-right: 1px solid var(--jqt-border-color);
-  border-left: 1px solid var(--jqt-border-color);
   pointer-events: none;
 }
 
 .table-body-overlay-text {
   font-size: 14px;
   color: var(--jqt-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+// Aucun résultat de recherche : message, action discrète pour effacer, et note éventuelle sur les colonnes lazy.
+.table-body-overlay-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 80%;
+  text-align: center;
+}
+
+.table-body-overlay-action {
+  pointer-events: auto;
+  border: none;
+  background: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--jqt-primary-color);
+  cursor: pointer;
+
+  &:hover { background: var(--jqt-row-hover-bg); }
+  &:focus-visible { outline: 2px solid var(--jqt-primary-color); outline-offset: 1px; }
+}
+
+.table-body-overlay-note {
+  font-size: 12px;
+  color: var(--jqt-text-muted);
+}
+
+// Surbrillance des termes trouvés (CSS Custom Highlight API, voir table.search.ts) : un simple fond ambré translucide.
+:host ::ng-deep ::highlight(jqt-search) {
+  background-color: var(--jqt-search-highlight-bg, rgba(250, 204, 21, 0.32));
 }
 
 // ─── Toolbar & barre de recherche
@@ -277,6 +370,22 @@
   min-width: 20px;
   text-align: center;
   line-height: 18px;
+}
+
+// « n / total » : le total reste en retrait pour que le nombre de résultats garde la priorité visuelle.
+.search-count-total {
+  font-weight: 400;
+  color: var(--jqt-text-muted);
+}
+
+.search-lazy-hint {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  font-size: 15px;
+  line-height: 15px;
+  color: var(--jqt-text-muted);
+  cursor: help;
 }
 
 .search-count-loader {
@@ -437,26 +546,90 @@
 
 // ─── Préférences : mode édition
 
-// Bouton flottant de confirmation (coin supérieur droit du tableau)
-.edit-confirm-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 200;
+// Barre d'état du mode édition : remplace la barre d'outils (même emprise, aucun décalage du tableau)
+// afin que l'en-tête reste le point focal.
+.table-toolbar.editing > .table-toolbar-left,
+.table-toolbar.editing > .table-toolbar-right {
+  display: none;
+}
+
+.edit-bar {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: none;
-  border-radius: 50%;
-  background: #16a34a;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
-  transition: background 0.15s;
+  gap: 10px;
+  min-height: 38px;
+  padding: 3px 3px 3px 12px;
+  box-sizing: border-box;
+  background: rgba(59, 130, 246, .08);
+  border: 1px solid rgba(59, 130, 246, .3);
+  border-radius: 8px;
+  color: var(--jqt-text-color);
+}
 
-  mat-icon { color: #fff; font-size: 22px; width: 22px; height: 22px; }
-  &:hover { background: #15803d; }
+.edit-bar-icon {
+  flex: 0 0 auto;
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  color: var(--jqt-primary-color);
+}
+
+.edit-bar-title {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.edit-bar-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--jqt-text-muted);
+}
+
+.edit-bar-cancel {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(59, 130, 246, .35);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jqt-primary-color);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s;
+
+  &:hover { background: rgba(59, 130, 246, .1); }
+  &:focus-visible { outline: 2px solid var(--jqt-primary-color); outline-offset: 2px; }
+}
+
+.edit-bar-done {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--jqt-primary-color);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter .15s;
+
+  mat-icon { font-size: 18px; width: 18px; height: 18px; }
+  &:hover { filter: brightness(.9); }
+  &:focus-visible { outline: 2px solid var(--jqt-primary-color); outline-offset: 2px; }
 }
 
 // Bannière de feedback save/clear
@@ -488,21 +661,60 @@
   overflow: visible !important;
 }
 
-// Poignée de resize : bande fine sur le bord droit du th
+// Poignée de resize : zone de saisie de 10 px à cheval sur le bord droit du th, trait fin visible au centre.
 // cursor: col-resize !important pour annuler l'héritage de cursor: grab du th parent
 .col-resize-handle {
   position: absolute;
   top: 0;
-  right: 0;
-  width: 6px;
+  right: -5px;
+  width: 10px;
   height: 100%;
   cursor: col-resize !important;
-  // Indicateur visible dès le mode édition (ligne fine translucide)
-  background: rgba(59, 130, 246, .25);
+  touch-action: none;
   z-index: 20;
+  outline: none;
 
-  &:hover { background: rgba(59, 130, 246, .7); }
-  &:active { background: rgba(59, 130, 246, .9); }
+  &:focus-visible::before { top: 10%; bottom: 10%; width: 3px; background: var(--jqt-primary-color, #3b82f6); }
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    left: 50%;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: rgba(59, 130, 246, .45);
+    transition: background .12s, top .12s, bottom .12s, width .12s;
+  }
+
+  &:hover::before { top: 15%; bottom: 15%; background: rgba(59, 130, 246, .85); }
+  &:active::before { width: 3px; background: var(--jqt-primary-color, #3b82f6); }
+
+  // Largeur courante affichée pendant le resize
+  &[data-width]::after {
+    content: attr(data-width);
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+    color: #fff;
+    background: var(--jqt-primary-color, #3b82f6);
+  }
+}
+
+// Pendant un resize : curseur et sélection verrouillés même hors de la poignée
+:host ::ng-deep .table-frame.is-resizing,
+:host ::ng-deep .table-frame.is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 // Les th doivent être en position relative pour que la poignée s'y positionne
@@ -515,18 +727,13 @@
   overflow: visible !important;
 }
 
-// Lignes non cliquables en mode édition
+// Mode édition : les lignes gardent leur rendu réel (templates de cellule compris), simplement estompées
+// pour laisser le focus à l'en-tête ; elles sont aussi inertes (pas de clic, pas de focus clavier).
 :host ::ng-deep .edit-mode-row {
   pointer-events: none;
   user-select: none;
-  opacity: 0.8;
-}
-
-// Cellules en mode édition : aucune interaction
-.cell-edit-mode {
-  pointer-events: none;
-  user-select: none;
-  color: var(--jqt-text-muted);
+  opacity: 0.55;
+  filter: grayscale(0.6);
 }
 
 // ─── Lignes groupées & états vides
@@ -546,7 +753,7 @@
   border-top: 1px solid var(--jqt-group-border);
   border-left: 3px solid var(--jqt-group-accent);
   position: sticky;
-  top: var(--actual-header-height, 56px);
+  top: 0;
   z-index: 2;
   box-shadow: -4px 0 0 0 var(--jqt-group-bg);
 }
@@ -595,6 +802,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.group-key-label.group-key-empty {
+  font-style: italic;
+  opacity: .65;
 }
 
 .group-count-badge {
@@ -702,6 +914,7 @@
 :host ::ng-deep .mat-mdc-header-cell {
   background: var(--jqt-header-bg);
   color: var(--jqt-header-text-color);
+  border-bottom: 0;
   height: var(--jqt-header-height);
   min-height: var(--jqt-header-height);
   padding-top: var(--jqt-header-cell-padding-y);
@@ -741,6 +954,14 @@
 
 :host ::ng-deep .mat-mdc-header-cell.drop-target {
   background: var(--jqt-row-hover-bg);
+}
+
+// Indicateur d'insertion : trait plein sur le bord où la colonne glissée sera déposée
+:host ::ng-deep .mat-mdc-header-cell.drop-before { box-shadow: inset 3px 0 0 var(--jqt-primary-color, #3b82f6); }
+:host ::ng-deep .mat-mdc-header-cell.drop-after { box-shadow: inset -3px 0 0 var(--jqt-primary-color, #3b82f6); }
+
+:host ::ng-deep .mat-mdc-header-cell.dragging {
+  opacity: .45;
 }
 
 .head-cell {
@@ -825,16 +1046,16 @@
   }
 }
 
-// Colonne épinglée à gauche : reste visible lors du scroll horizontal.
-// Le CDK pose un z-index inline de 100 sur les en-têtes sticky : !important est nécessaire pour passer au-dessus.
+// Colonnes épinglées à gauche. En-tête : la table d'en-tête est translatée de -scrollLeft, la compensation +scrollLeft garde
+// chaque colonne épinglée fixe à l'écran (le sticky ne s'applique plus, il n'y a plus de défilement natif dans ce viewport).
 :host ::ng-deep .mat-mdc-header-cell.col-pinned {
-  position: sticky;
-  left: 0;
-  z-index: 101 !important;
+  position: relative;
+  z-index: 2;
   background: var(--jqt-header-bg);
-  box-shadow: 2px 0 4px -2px rgba(0, 0, 0, .15);
+  transform: translate3d(var(--jqt-scroll-x, 0px), 0, 0);
 }
 
+// Body : sticky, décalé de la largeur cumulée des colonnes épinglées qui précèdent (left posé par binding, voir pinLeft()).
 // Fond opaque imposé sur background-color uniquement : les consommateurs peuvent poser un dégradé de statut
 // (background-image) sur la première cellule ; sans fond opaque, le contenu défilant transparaît.
 :host ::ng-deep .mat-mdc-cell.col-pinned {
@@ -842,7 +1063,12 @@
   left: 0;
   z-index: 1;
   background-color: var(--jqt-cell-bg) !important;
-  box-shadow: 2px 0 4px -2px rgba(0, 0, 0, .15);
+}
+
+@for $rank from 0 through 11 {
+  :host ::ng-deep .mat-mdc-cell.col-pinned:nth-child(#{$rank + 1}) {
+    left: var(--jqt-pin-#{$rank}, 0px);
+  }
 }
 
 .head-icon {

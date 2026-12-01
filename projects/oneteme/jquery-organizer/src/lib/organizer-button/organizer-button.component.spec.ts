@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { OrganizerButtonComponent } from './organizer-button.component';
+import { ORGANIZER_I18N } from '../organizer-i18n.token';
 import { OrganizerButtonEvent, OrganizerConfig, OrganizerSliceState, OrganizerState } from '../models';
 
 const baseConfig = (): OrganizerConfig => ({
@@ -614,6 +615,61 @@ describe('OrganizerButtonComponent', () => {
 
       expect(sliceStates.at(-1)?.tasks).toEqual([{ id: 'recent' }]);
     });
+
+    it('désélectionner un slice annule la requête en cours', () => {
+      const pending = new Subject<any[]>();
+      const { component, events, sliceStates } = setup({ ...baseConfig(), onFetchSliceData: () => pending });
+      component.onSliceClick('ok');
+      component.state = { selectedSlices: ['ok'] };
+      component.onSliceClick('ok');
+      pending.next([{ id: 'stale' }]);
+
+      expect(events.map(e => e.state.selectedSlices)).toEqual([[]]);
+      expect(sliceStates).toEqual([null]);
+    });
+
+    it('une réponse tardive n\'est pas appliquée après un changement d\'axe X', () => {
+      const pending = new Subject<any[]>();
+      const { component, events, sliceStates } = setup(
+        { ...baseConfig(), onFetchSliceData: () => pending },
+        { selectedX: 'day', selectedSlices: [] },
+      );
+      component.onSliceClick('ok');
+      component.onXFieldSelect('app');
+      pending.next([{ id: 'stale' }]);
+
+      expect(events.map(e => e.type)).toEqual(['xSelected']);
+      expect(sliceStates.filter(Boolean)).toEqual([]);
+    });
+
+    it('une réponse tardive n\'est pas appliquée après un reset', () => {
+      const pending = new Subject<any[]>();
+      const { component, events, sliceStates } = setup({ ...baseConfig(), onFetchSliceData: () => pending });
+      component.onSliceClick('ok');
+      component.onReset();
+      pending.next([{ id: 'stale' }]);
+
+      expect(events.map(e => e.type)).toEqual(['reset']);
+      expect(sliceStates.filter(Boolean)).toEqual([]);
+    });
+
+    it('un flux qui émet plusieurs fois ne déclenche qu\'une seule sélection', () => {
+      const stream = new Subject<any[]>();
+      const { component, events } = setup({ ...baseConfig(), onFetchSliceData: () => stream });
+      component.onSliceClick('ok');
+      stream.next([{ ok: 'a' }]);
+      stream.next([{ ok: 'b' }]);
+
+      expect(events.filter(e => e.type === 'sliceSelected').length).toBe(1);
+    });
+
+    it('un flux terminé sans valeur est traité comme une liste vide', () => {
+      const { component, last, sliceStates } = setup({ ...baseConfig(), onFetchSliceData: () => EMPTY });
+      component.onSliceClick('ok');
+
+      expect(last().state.selectedSlices).toEqual(['ok']);
+      expect(sliceStates.at(-1)?.tasks).toEqual([]);
+    });
   });
 
   describe('autres actions', () => {
@@ -720,36 +776,6 @@ describe('OrganizerButtonComponent', () => {
     });
   });
 
-  describe('chargement des données d\'un champ', () => {
-    it('charge une seule fois puis sert le cache', async () => {
-      const onFetchFieldData = jasmine.createSpy('onFetchFieldData').and.resolveTo(['a', 'b']);
-      const { component } = setup({ ...baseConfig(), onFetchFieldData });
-
-      await component.loadFieldData('name');
-      await component.loadFieldData('name');
-      expect(onFetchFieldData).toHaveBeenCalledTimes(1);
-      expect(component.loadingFieldId).toBeUndefined();
-    });
-
-    it('un échec n\'est pas mis en cache : une nouvelle tentative est possible', async () => {
-      spyOn(console, 'error');
-      const onFetchFieldData = jasmine.createSpy('onFetchFieldData').and.returnValues(Promise.reject(new Error('boom')), Promise.resolve(['ok']));
-      const { component } = setup({ ...baseConfig(), onFetchFieldData });
-
-      await component.loadFieldData('name');
-      expect(component.loadingFieldId).toBeUndefined();
-      await component.loadFieldData('name');
-      expect(onFetchFieldData).toHaveBeenCalledTimes(2);
-    });
-
-    it('ignore un champ inconnu ou l\'absence de callback', async () => {
-      const onFetchFieldData = jasmine.createSpy('onFetchFieldData').and.resolveTo([]);
-      await setup({ ...baseConfig(), onFetchFieldData }).component.loadFieldData('ghost');
-      expect(onFetchFieldData).not.toHaveBeenCalled();
-      await expectAsync(setup().component.loadFieldData('name')).toBeResolved();
-    });
-  });
-
   describe('rendu', () => {
     it('n\'écrit rien dans la console lors d\'interactions normales', () => {
       const debug = spyOn(console, 'debug');
@@ -766,6 +792,44 @@ describe('OrganizerButtonComponent', () => {
     it('affiche le bouton déclencheur du menu', () => {
       const { fixture } = setup();
       expect(fixture.nativeElement.querySelector('button')).not.toBeNull();
+    });
+
+    it('affiche les libellés du menu en français par défaut', () => {
+      const { fixture } = setup();
+      const trigger: HTMLButtonElement = fixture.nativeElement.querySelector('.organizer-btn');
+      expect(trigger.getAttribute('aria-label')).toBe('Personnaliser la vue');
+      trigger.click();
+      fixture.detectChanges();
+      const labels = Array.from(document.querySelectorAll('.organizer-menu-label')).map(e => e.textContent?.trim());
+      expect(labels).toEqual(jasmine.arrayContaining(['Type', 'Champs', 'Grouper par', 'Filtrer par', 'Template']));
+      fixture.destroy();
+    });
+  });
+
+  describe('internationalisation', () => {
+    const french = (): OrganizerConfig => baseConfig();
+
+    it('utilise les libellés fournis par ORGANIZER_I18N et garde le français pour les autres', () => {
+      TestBed.configureTestingModule({
+        providers: [{ provide: ORGANIZER_I18N, useValue: { customizeView: 'Customize view', menuType: 'Kind', selectedCount: (n: number) => `${n} selected` } }],
+      });
+      const { fixture, component } = setup(french(), { selectedSlices: ['ok', 'ko'] });
+      const trigger: HTMLButtonElement = fixture.nativeElement.querySelector('.organizer-btn');
+      expect(trigger.getAttribute('aria-label')).toBe('Customize view');
+      expect(component.activeSlicesLabel()).toBe('2 selected');
+
+      trigger.click();
+      fixture.detectChanges();
+      const labels = Array.from(document.querySelectorAll('.organizer-menu-label')).map(e => e.textContent?.trim());
+      expect(labels).toContain('Kind');
+      expect(labels).toContain('Champs');
+      fixture.destroy();
+    });
+
+    it('privilégie le libellé de bouton explicite de la config', () => {
+      TestBed.configureTestingModule({ providers: [{ provide: ORGANIZER_I18N, useValue: { customizeView: 'Customize view' } }] });
+      const { fixture } = setup({ ...french(), buttonLabel: 'Vue' });
+      expect(fixture.nativeElement.querySelector('.organizer-btn').getAttribute('aria-label')).toBe('Vue');
     });
   });
 });

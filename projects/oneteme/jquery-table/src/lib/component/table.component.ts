@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { AfterContentInit, AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ContentChildren, ElementRef, EventEmitter, HostBinding, HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, QueryList, SimpleChanges, TemplateRef, ViewChild } from '@angular/core';
+import { AfterContentInit, AfterViewChecked, AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ContentChildren, ElementRef, EventEmitter, HostBinding, HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, QueryList, SimpleChanges, TemplateRef, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
@@ -14,9 +14,11 @@ import { sanitizeSvgMarkup } from '@oneteme/jquery-core';
 import { defer, Subject, Subscription, take, takeUntil } from 'rxjs';
 import { TableColumnProvider, TableExportConfig, TablePreferencesConfig, TableProvider, TableViewConfig } from '../jquery-table.model';
 import { JqtI18n, JQT_I18N, JQT_I18N_DEFAULTS } from '../jqt-i18n.token';
+import { provideOrganizerI18nFromJqt } from '../jqt-organizer-i18n';
 import { JqtCellDefDirective } from '../directive/jqt-cell-def.directive';
-import { SliceConfig, SlicePanelComponent, OrganizerFacade, GroupByManager, OrganizerConfig, OrganizerButtonEvent, OrganizerState, OrganizerIconFontSet } from '@oneteme/jquery-organizer';
+import { SliceConfig, SlicePanelComponent, OrganizerFacade, GroupByManager, OrganizerConfig, OrganizerButtonEvent, OrganizerState, OrganizerIconFontSet, ORGANIZER_I18N } from '@oneteme/jquery-organizer';
 import { getFrenchPaginatorIntl, humanizeKey, normalizeCellValue } from './table.utils';
+import { buildColumnLookup, findMatchRanges, foldText, getSearchHighlight, matchesSearch, parseSearchQuery, SearchTerm } from './table.search';
 import { TablePreferencesManager } from './table-preferences.manager';
 import { ExportManager } from './export.manager';
 import {
@@ -29,16 +31,25 @@ import {
 import { OrganizerButtonWrapperComponent } from './organizer-button/organizer-button.component';
 import { cloneSerializable, containsFunction, FullscreenManager, VisualCopyFeedbackConfig, VisualSnapshot, VisualSnapshotApplyResult, VisualSnapshotDraft, VisualSnapshotStorage } from '@oneteme/jquery-core';
 
-/** Cache interne du groupement — invalidé dès que les données, la clé ou les paramètres de tri changent. */
+/**
+ * Cache interne du groupement, en trois niveaux indépendants pour qu'un changement de tri ne refasse que le nécessaire :
+ * appartenance aux groupes (lignes, clé), ordre des groupes (`orderBy`/`orderDir`) et tri intra-groupe (`sortActive`/`sortDir`).
+ */
 interface GroupByCache<T> {
   rows: T[];
   key: string;
-  sortOrder: 'asc' | 'desc';
-  sortBy: 'key' | 'count';
+  groupColumn: TableColumnProvider<T> | undefined;
+  lazyStatus: Map<string, 'idle' | 'loading' | 'loaded' | 'error'>;
+  /** Index (dans `rows`) des lignes de chaque groupe, dans l'ordre d'origine. */
+  members: Map<string, number[]>;
+  order: string[] | null;
+  orderBy: 'key' | 'count';
+  orderDir: 'asc' | 'desc';
+  /** Index triés d'un groupe, calculés au premier affichage : un groupe replié n'est jamais trié. */
+  sorted: Map<string, number[]>;
   sortActive: string;
   sortDir: string;
-  order: string[];
-  map: Map<string, T[]>;
+  sortColumn: TableColumnProvider<T> | undefined;
 }
 
 interface TableSortState {
@@ -60,9 +71,12 @@ interface OrganizerViewOptions {
   templateUrl: './table.component.html',
   styleUrls: ['./table.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [{ provide: MatPaginatorIntl, useFactory: getFrenchPaginatorIntl }],
+  providers: [
+    { provide: MatPaginatorIntl, useFactory: getFrenchPaginatorIntl },
+    { provide: ORGANIZER_I18N, useFactory: provideOrganizerI18nFromJqt },
+  ],
 })
-export class TableComponent<T = any> implements OnChanges, AfterContentInit, AfterViewInit, OnDestroy {
+export class TableComponent<T = any> implements OnChanges, AfterContentInit, AfterViewInit, AfterViewChecked, OnDestroy {
   @HostBinding('class.visual-fullscreen') _isFullscreen = false;
   @Input() config?: TableProvider<T>;
 
@@ -131,6 +145,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private _paginator?: MatPaginator;
   @ViewChild(MatSort) sort?: MatSort;
   @ViewChild('tableBodyScroll') tableBodyScrollRef?: ElementRef<HTMLElement>;
+  @ViewChild('tableHeadViewport') tableHeadViewportRef?: ElementRef<HTMLElement>;
+  @ViewChild('tableFrame') tableFrameRef?: ElementRef<HTMLElement>;
   @ViewChild('tableShell') tableShellRef?: ElementRef<HTMLElement>;
   @ViewChild(SlicePanelComponent) slicePanelRef?: SlicePanelComponent<T>;
   @ContentChildren(JqtCellDefDirective) _cellDefs!: QueryList<JqtCellDefDirective>;
@@ -139,6 +155,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   renderedColumns: string[] = [];
   tableDataSource = new MatTableDataSource<any>([]);
+  /** Source vide de la table d'en-tête : elle ne rend que la ligne d'en-tête. */
+  readonly _headerDataSource: any[] = [];
 
   /** Constante exposée au template pour le matColumnDef de la ligne de groupe. */
   readonly _GROUP_ROW_COLUMN = GROUP_ROW_COLUMN;
@@ -188,6 +206,14 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private _sortSubscribed: MatSort | null = null;
   private _destroy$ = new Subject<void>();
   private _totalFilteredCount = 0;
+  private _searchBaseCount = 0;
+  private _searchTermsCache: { query: string; columns: Map<string, TableColumnProvider<T>>; terms: SearchTerm[] } | null = null;
+  private _pendingLazySignature = '';
+  private _pendingLazyColumns: string[] = [];
+  private _highlightFrame: number | null = null;
+  private _highlightedQuery = '';
+  private _highlightRanges: Range[] = [];
+  private _bodyMutationObserver: MutationObserver | null = null;
 
   /** Gestionnaire du mode Group By (état collapsed, pagination, tri des groupes). */
   readonly _groupBy = new GroupByManager(
@@ -226,6 +252,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private readonly _svgHtmlCache = new Map<string, SafeHtml>();
   private _tableShellResizeObserver?: ResizeObserver;
   private _tableOverflowObserver?: ResizeObserver;
+  private _unbindHeaderScroll?: () => void;
   /** Vrai quand le tableau déborde de son conteneur (défilement) : le bouton d'épinglage n'est alors proposé. */
   private _isScrollable = false;
   private readonly _fullItemsPerPageLabel = this._paginatorIntl.itemsPerPageLabel;
@@ -277,16 +304,22 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   draggedColumnKey: string | null = null;
   dragOverColumnKey: string | null = null;
+  /** Colonne en cours de redimensionnement et sa largeur courante (px), pour le retour visuel. */
+  resizingKey: string | null = null;
+  resizingWidth = 0;
 
   // ── Mode édition (Préférences)
   /** Vrai quand le mode édition est actif (resize + drag colonnes, interactions désactivées). */
   _editMode = false;
   /** Largeurs de colonnes personnalisées par l'utilisateur (clé → px). */
   _columnWidths: Record<string, number> = {};
-  /** Clé de la colonne épinglée à gauche (une seule au maximum). `null` = aucune. */
-  _pinnedColumnKey: string | null = null;
-  /** Position de la colonne épinglée avant l'épinglage, pour la remettre à sa place au désépinglage. */
-  private _pinnedOriginalIndex: number | null = null;
+  /** Clés des colonnes épinglées à gauche, dans l'ordre d'épinglage (= ordre d'affichage, en tête du tableau). */
+  _pinnedColumnKeys: string[] = [];
+  /** Position de chaque colonne épinglée parmi les colonnes non épinglées au moment de l'épinglage, pour la remettre à sa place au désépinglage. */
+  private _pinnedOriginalIndexes = new Map<string, number>();
+  /** Dernières valeurs écrites sur le cadre (décalages d'épinglage), pour ne toucher au DOM qu'en cas de changement. */
+  private _pinLayoutSignature = '';
+  private _lastScrollX = -1;
   /** Message de feedback après save/clear. `null` = pas de message. */
   _preferencesMessage: string | null = null;
   /** Vrai si une configuration est sauvegardée pour ce tableau. */
@@ -294,7 +327,14 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private _preferencesManager: TablePreferencesManager | null = null;
   /** true une fois que le group-by par défaut a été initialisé (évite de reconfigurer GroupByManager à chaque changement de données). */
   private _defaultGroupByApplied = false;
-  private _resizeState: { key: string; startX: number; startWidth: number } | null = null;
+  private _resizeState: { key: string; startX: number; startWidth: number; stop: (cancel: boolean) => void } | null = null;
+  /** État du tableau à l'entrée en mode édition, pour « Annuler ». */
+  private _editSnapshot: {
+    fields: TableColumnProvider<T>[];
+    widths: Record<string, number>;
+    pinned: string[];
+    pinnedIndexes: Map<string, number>;
+  } | null = null;
   /** Dynamic slice keys à restaurer après ngAfterViewInit (slicePanelRef pas encore dispo). */
   private _pendingDynamicSliceKeys: string[] | null = null;
   /** Filtres de slice à restaurer après ngAfterViewInit (slicePanelRef pas encore dispo). */
@@ -338,6 +378,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    this._groupCache = null; // des lignes ont pu être modifiées sur place
     const dataChanged = !!(changes['data'] || changes['dataSource']);
     if (dataChanged) this._onNewData();
     if (changes['lazyError']) this._applyLazyError();
@@ -369,12 +410,102 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   private _observeTableOverflow(): void {
     const scroller = this.tableBodyScrollRef?.nativeElement;
-    if (!scroller || typeof ResizeObserver === 'undefined') return;
+    if (!scroller) return;
+    this._bindHeaderScrollSync(scroller);
+    this._observeBodyForHighlight(scroller);
+    if (typeof ResizeObserver === 'undefined') return;
 
-    this._tableOverflowObserver = new ResizeObserver(() => this._updateScrollable());
+    this._tableOverflowObserver = new ResizeObserver(() => {
+      this._syncHeaderLayout();
+      this._updateScrollable();
+    });
     this._tableOverflowObserver.observe(scroller);
     const table = scroller.querySelector('table');
     if (table) this._tableOverflowObserver.observe(table);
+  }
+
+  ngAfterViewChecked(): void {
+    this._syncPinLayout();
+    if (this.searchQuery !== this._highlightedQuery) {
+      this._highlightedQuery = this.searchQuery;
+      this._scheduleHighlight();
+    }
+  }
+
+  /**
+   * L'en-tête vit hors du scroll : il suit le défilement horizontal du body par une `transform` posée dans le handler
+   * de scroll (même frame, sans layout), les colonnes épinglées de l'en-tête compensant ce décalage.
+   */
+  private _bindHeaderScrollSync(scroller: HTMLElement): void {
+    const head = this.tableHeadViewportRef?.nativeElement;
+    if (!head) return;
+    this._ngZone.runOutsideAngular(() => {
+      const onScroll = () => this._syncScrollState();
+      // Un focus clavier sur un en-tête hors champ fait défiler ce viewport : le décalage est reporté sur le body.
+      const onHeadScroll = () => {
+        const delta = head.scrollLeft;
+        if (delta === 0) return;
+        head.scrollLeft = 0;
+        scroller.scrollLeft += delta;
+      };
+      scroller.addEventListener('scroll', onScroll, { passive: true });
+      head.addEventListener('scroll', onHeadScroll, { passive: true });
+      this._unbindHeaderScroll = () => {
+        scroller.removeEventListener('scroll', onScroll);
+        head.removeEventListener('scroll', onHeadScroll);
+      };
+    });
+  }
+
+  /** Reporte le défilement horizontal du body sur l'en-tête et met à jour les ombres d'indication de défilement. */
+  private _syncScrollState(): void {
+    const scroller = this.tableBodyScrollRef?.nativeElement;
+    const head = this.tableHeadViewportRef?.nativeElement;
+    if (!scroller || !head) return;
+    const x = scroller.scrollLeft;
+    if (x !== this._lastScrollX) {
+      this._lastScrollX = x;
+      head.style.setProperty('--jqt-scroll-x', `${x}px`);
+    }
+    const frame = this.tableFrameRef?.nativeElement;
+    if (!frame) return;
+    frame.classList.toggle('has-scroll-left', x > 1);
+    frame.classList.toggle('has-scroll-right', scroller.scrollWidth - scroller.clientWidth - x > 1);
+  }
+
+  /** Réserve à l'en-tête la largeur de la scrollbar verticale du body pour que les colonnes restent alignées. */
+  private _syncHeaderLayout(): void {
+    const scroller = this.tableBodyScrollRef?.nativeElement;
+    const frame = this.tableFrameRef?.nativeElement;
+    if (!scroller || !frame) return;
+    frame.style.setProperty('--jqt-scrollbar-width', `${Math.max(0, scroller.offsetWidth - scroller.clientWidth)}px`);
+    frame.style.setProperty('--jqt-hscrollbar-height', `${Math.max(0, scroller.offsetHeight - scroller.clientHeight)}px`);
+    this._syncScrollState();
+    this._syncPinLayout();
+  }
+
+  /**
+   * Mesure les colonnes épinglées (en-tête et body partagent les mêmes largeurs) et publie sur le cadre le décalage
+   * `left` de chacune (`--jqt-pin-<rang>`) ainsi que leur largeur cumulée (`--jqt-pin-total`).
+   */
+  private _syncPinLayout(): void {
+    const frame = this.tableFrameRef?.nativeElement;
+    const head = this.tableHeadViewportRef?.nativeElement;
+    if (!frame || !head) return;
+    const widths = this._pinnedColumnKeys.length
+      ? Array.from(head.querySelectorAll<HTMLElement>('th.col-pinned'), th => th.getBoundingClientRect().width)
+      : [];
+    const signature = widths.map(w => w.toFixed(2)).join('|');
+    if (signature === this._pinLayoutSignature) return;
+    const previousCount = this._pinLayoutSignature ? this._pinLayoutSignature.split('|').length : 0;
+    this._pinLayoutSignature = signature;
+    let left = 0;
+    widths.forEach((width, index) => {
+      frame.style.setProperty(`--jqt-pin-${index}`, `${left}px`);
+      left += width;
+    });
+    for (let index = widths.length; index < previousCount; index++) frame.style.removeProperty(`--jqt-pin-${index}`);
+    frame.style.setProperty('--jqt-pin-total', `${left}px`);
   }
 
   private _updateScrollable(): void {
@@ -437,6 +568,10 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this._destroyed = true;
     this._tableShellResizeObserver?.disconnect();
     this._tableOverflowObserver?.disconnect();
+    this._unbindHeaderScroll?.();
+    this._bodyMutationObserver?.disconnect();
+    if (this._highlightFrame !== null) cancelAnimationFrame(this._highlightFrame);
+    this._clearHighlight();
     if (this._copyFeedbackTimer !== undefined) window.clearTimeout(this._copyFeedbackTimer);
     if (this._pendingRender !== null) {
       clearTimeout(this._pendingRender);
@@ -447,7 +582,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this._deferredTimers.forEach(timer => clearTimeout(timer));
     this._deferredTimers.clear();
     if (this._headerMeasureFrame !== null) cancelAnimationFrame(this._headerMeasureFrame);
-    // Nettoie un éventuel resize en cours (listeners window non retirés)
+    // Nettoie un éventuel resize en cours (listeners window)
+    this._resizeState?.stop(false);
     this._resizeState = null;
     this._destroy$.next();
     this._destroy$.complete();
@@ -634,6 +770,13 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this.copyFeedbackMessage = this.copyFeedback.message || 'Copié';
     if (this._copyFeedbackTimer !== undefined) window.clearTimeout(this._copyFeedbackTimer);
     this._copyFeedbackTimer = window.setTimeout(() => this.copyFeedbackMessage = '', this.copyFeedback.durationMs ?? 2200);
+  }
+
+  @HostListener('keydown.escape')
+  onEscape(): void {
+    // Un resize ou un drag en cours gère lui-même Échap (annulation du geste seul)
+    if (!this._editMode || this._resizeState || this.draggedColumnKey) return;
+    this.cancelEditMode();
   }
 
   @HostListener('document:fullscreenchange')
@@ -867,13 +1010,10 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (!container) return;
     const row = container.querySelector<HTMLElement>(`tr[data-group-key="${CSS.escape(groupKey)}"]`);
     if (!row) return;
-    const headerHeight = Number.parseFloat(
-      this._el.nativeElement.style.getPropertyValue('--actual-header-height') || '56'
-    ) || 56;
     const containerRect = container.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
     const currentScrollTop = container.scrollTop;
-    const targetScrollTop = currentScrollTop + (rowRect.top - containerRect.top) - headerHeight;
+    const targetScrollTop = currentScrollTop + (rowRect.top - containerRect.top);
     container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
   }
 
@@ -1161,6 +1301,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   }
 
 
+  trackColumnFn = (_index: number, column: TableColumnProvider<T>): string => column.key;
+
   trackRowFn = (_index: number, row: any): any => {
     if (row[GROUP_HEADER_MARKER]) return `__group_${row[ROW_GROUP_KEY]}`;
     if (row[ROW_GROUP_KEY] !== undefined) return `__row_${row[ROW_GROUP_KEY]}_${row[ROW_INDEX_KEY] ?? _index}`;
@@ -1193,7 +1335,26 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', columnKey);
+      this._setDragGhost(columnKey, event.dataTransfer);
     }
+  }
+
+  /** Aperçu de drag : une pastille portant le libellé de la colonne, à la place de la capture native de l'en-tête. */
+  private _setDragGhost(columnKey: string, dataTransfer: DataTransfer): void {
+    const column = this._columnMap.get(columnKey);
+    if (!column || typeof document === 'undefined' || typeof dataTransfer.setDragImage !== 'function') return;
+    const shell = this.tableShellRef?.nativeElement;
+    const primary = (shell ? getComputedStyle(shell).getPropertyValue('--jqt-primary-color').trim() : '') || '#3b82f6';
+    const ghost = document.createElement('div');
+    ghost.textContent = this.colLabel(column);
+    Object.assign(ghost.style, {
+      position: 'fixed', top: '-1000px', left: '-1000px', padding: '7px 16px', borderRadius: '8px',
+      background: primary, color: '#fff', font: '600 13px/1.2 sans-serif', whiteSpace: 'nowrap',
+      boxShadow: '0 4px 12px rgba(0,0,0,.25)',
+    });
+    document.body.appendChild(ghost);
+    dataTransfer.setDragImage(ghost, 14, 16);
+    setTimeout(() => ghost.remove(), 0);
   }
 
   onHeaderKeyDown(columnKey: string, event: KeyboardEvent): void {
@@ -1217,6 +1378,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     }
 
     event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     this.dragOverColumnKey = columnKey;
   }
 
@@ -1246,67 +1408,232 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     return !!this.draggedColumnKey && this.dragOverColumnKey === columnKey && this.draggedColumnKey !== columnKey;
   }
 
+  /** Côté d'insertion de la colonne glissée par rapport à la colonne survolée (selon le sens du déplacement). */
+  headerDropSide(columnKey: string): 'before' | 'after' | null {
+    if (!this.isHeaderDropTarget(columnKey)) return null;
+    const from = this.activeFields.findIndex(c => c.key === this.draggedColumnKey);
+    const to = this.activeFields.findIndex(c => c.key === columnKey);
+    if (from < 0 || to < 0) return null;
+    return from < to ? 'after' : 'before';
+  }
+
   // ── Préférences : mode édition
 
+  /** L'épinglage est incompatible avec l'édition (réordonnancement, resize) : les colonnes épinglées sont libérées à l'entrée et restaurées par « Annuler ». */
   enterEditMode(): void {
+    if (this._editMode) return;
+    this._editSnapshot = {
+      fields: [...this.activeFields],
+      widths: { ...this._columnWidths },
+      pinned: [...this._pinnedColumnKeys],
+      pinnedIndexes: new Map(this._pinnedOriginalIndexes),
+    };
+    if (this._pinnedColumnKeys.length) {
+      this._unpinAllColumns();
+      this.refreshViewModel();
+    }
     this._editMode = true;
     this._preferencesMessage = null;
     this._cdr.markForCheck();
   }
 
+  /** Termine l'édition en conservant l'ordre et les largeurs courants. */
   confirmEditMode(): void {
+    this._endEditGestures();
+    this._editSnapshot = null;
     this._editMode = false;
     this._cdr.markForCheck();
   }
 
-  /** Démarre le resize d'une colonne (mousedown sur la poignée droite). */
-  onResizeStart(columnKey: string, event: MouseEvent): void {
-    if (!this._editMode) return;
+  /** Termine l'édition en restaurant l'ordre et les largeurs d'avant l'édition. */
+  cancelEditMode(): void {
+    this._endEditGestures();
+    const snapshot = this._editSnapshot;
+    this._editSnapshot = null;
+    this._editMode = false;
+    if (snapshot) {
+      this._columnWidths = snapshot.widths;
+      this._pinnedColumnKeys = snapshot.pinned;
+      this._pinnedOriginalIndexes = snapshot.pinnedIndexes;
+      this._organizer.setActiveFields(snapshot.fields);
+      this.refreshViewModel();
+    }
+    this._cdr.markForCheck();
+  }
+
+  private _endEditGestures(): void {
+    this._resizeState?.stop(true);
+    this.onHeaderDragEnd();
+  }
+
+  private static readonly MIN_COLUMN_WIDTH = 60;
+  private static readonly MAX_AUTOFIT_WIDTH = 600;
+  private static readonly AUTOFIT_MAX_ROWS = 200;
+
+  private _columnKeyOf(cell: HTMLElement): string | null {
+    const colClass = Array.from(cell.classList).find(c => c.startsWith('mat-column-'));
+    return colClass ? colClass.replace('mat-column-', '') : null;
+  }
+
+  /** Fige la largeur courante de toutes les colonnes (sans effet visuel) pour qu'un resize n'en décale aucune autre. */
+  private _seedColumnWidths(): void {
+    const headEl = this.tableHeadViewportRef?.nativeElement;
+    if (!headEl) return;
+    headEl.querySelectorAll<HTMLElement>('th.mat-mdc-header-cell').forEach(thEl => {
+      const colKey = this._columnKeyOf(thEl);
+      if (colKey && this._columnWidths[colKey] == null) {
+        this._columnWidths = { ...this._columnWidths, [colKey]: thEl.offsetWidth };
+      }
+    });
+  }
+
+  private _headerCellOf(columnKey: string): HTMLElement | null {
+    const cells = this.tableHeadViewportRef?.nativeElement.querySelectorAll<HTMLElement>('th.mat-mdc-header-cell');
+    return Array.from(cells ?? []).find(c => this._columnKeyOf(c) === columnKey) ?? null;
+  }
+
+  private _applyColumnWidth(columnKey: string, width: number): number {
+    const next = Math.max(TableComponent.MIN_COLUMN_WIDTH, Math.round(width));
+    this._columnWidths = { ...this._columnWidths, [columnKey]: next };
+    return next;
+  }
+
+  /** Démarre le resize d'une colonne (pointerdown sur la poignée droite : souris, tactile ou stylet). */
+  onResizePointerDown(columnKey: string, event: PointerEvent): void {
+    if (!this._editMode || (event.pointerType === 'mouse' && event.button !== 0)) return;
     event.preventDefault();
     event.stopPropagation();
 
-    const th = (event.target as HTMLElement).closest('th') as HTMLElement | null;
-    if (!th) return;
+    const handle = event.currentTarget as HTMLElement | null;
+    const th = handle?.closest('th') as HTMLElement | null;
+    if (!handle || !th) return;
 
-    const scrollEl = this.tableBodyScrollRef?.nativeElement;
-    if (scrollEl) {
-      const allTh = scrollEl.querySelectorAll<HTMLElement>('th.mat-mdc-header-cell');
-      allTh.forEach(thEl => {
-        const colClass = Array.from(thEl.classList).find(c => c.startsWith('mat-column-'));
-        const colKey = colClass ? colClass.replace('mat-column-', '') : null;
-        if (colKey && this._columnWidths[colKey] == null) {
-          this._columnWidths = { ...this._columnWidths, [colKey]: thEl.offsetWidth };
-        }
-      });
-    }
+    this._resizeState?.stop(true);
+    const previousWidths = this._columnWidths;
+    this._seedColumnWidths();
+    try { handle.setPointerCapture(event.pointerId); } catch { /* pointeur synthétique ou déjà relâché */ }
 
-    this._resizeState = { key: columnKey, startX: event.clientX, startWidth: th.offsetWidth };
-
-    const onMove = (e: MouseEvent) => {
-      if (!this._resizeState) {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-        return;
-      }
-      const delta = e.clientX - this._resizeState.startX;
-      const newWidth = Math.max(60, this._resizeState.startWidth + delta);
-      this._columnWidths = { ...this._columnWidths, [this._resizeState.key]: newWidth };
+    let frame: number | null = null;
+    let lastX = event.clientX;
+    const apply = () => {
+      frame = null;
+      const state = this._resizeState;
+      if (!state) return;
+      this.resizingWidth = this._applyColumnWidth(state.key, state.startWidth + lastX - state.startX);
       // detectChanges() pour forcer la mise à jour immédiate en mode OnPush
       // (les listeners window tournent hors zone Angular avec runOutsideAngular)
       this._cdr.detectChanges();
     };
-
-    const onUp = () => {
+    const onMove = (e: PointerEvent) => {
+      lastX = e.clientX;
+      if (frame === null) frame = requestAnimationFrame(apply);
+    };
+    const onUp = () => stop(false);
+    const onCancel = () => stop(true);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') stop(true); };
+    const stop = (cancel: boolean) => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey);
+      try { handle.releasePointerCapture(event.pointerId); } catch { /* déjà relâché */ }
+      if (!this._resizeState) return;
+      if (cancel) this._columnWidths = previousWidths;
       this._resizeState = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      this.resizingKey = null;
+      if (!this._destroyed) this._cdr.detectChanges();
     };
 
-    // Listeners hors zone Angular pour éviter des cycles CD à chaque mousemove
+    this._resizeState = { key: columnKey, startX: event.clientX, startWidth: th.offsetWidth, stop };
+    this.resizingKey = columnKey;
+    this.resizingWidth = th.offsetWidth;
+    this._cdr.detectChanges();
+
+    // Listeners hors zone Angular pour éviter des cycles CD à chaque mouvement
     this._ngZone.runOutsideAngular(() => {
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+      window.addEventListener('keydown', onKey);
     });
+  }
+
+  /** Clavier sur la poignée : ←/→ ±10 px (Maj : ±40 px), Entrée ajuste au contenu, Début réinitialise. */
+  onResizeKeyDown(columnKey: string, event: KeyboardEvent): void {
+    if (!this._editMode) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const th = this._headerCellOf(columnKey);
+      if (!th) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this._seedColumnWidths();
+      const step = (event.shiftKey ? 40 : 10) * (event.key === 'ArrowRight' ? 1 : -1);
+      this._applyColumnWidth(columnKey, (this._columnWidths[columnKey] ?? th.offsetWidth) + step);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.autoFitColumn(columnKey);
+      return;
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.resetColumnWidth(columnKey);
+      return;
+    } else {
+      return;
+    }
+    this._cdr.detectChanges();
+  }
+
+  /** Double-clic sur la poignée : ajuste au contenu ; Alt + double-clic : revient à la largeur d'origine. */
+  onResizeDblClick(columnKey: string, event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.altKey) this.resetColumnWidth(columnKey);
+    else this.autoFitColumn(columnKey);
+  }
+
+  /** Revient à la largeur d'origine (config) de la colonne. */
+  resetColumnWidth(columnKey: string): void {
+    if (this._columnWidths[columnKey] == null) return;
+    const { [columnKey]: _removed, ...rest } = this._columnWidths;
+    this._columnWidths = rest;
+    this._cdr.detectChanges();
+  }
+
+  /** Ajuste la colonne à son contenu le plus large (en-tête et lignes affichées), mesuré hors écran. */
+  autoFitColumn(columnKey: string): void {
+    const area = this.tableBodyScrollRef?.nativeElement.parentElement;
+    const index = this.renderedColumns.indexOf(columnKey);
+    if (!area || index < 0 || typeof document === 'undefined') return;
+
+    const sources: HTMLElement[] = [];
+    const headerCell = this.tableHeadViewportRef?.nativeElement.querySelector('tr.mat-mdc-header-row')?.children[index];
+    if (headerCell) sources.push(headerCell as HTMLElement);
+    const rows = Array.from(this.tableBodyScrollRef!.nativeElement.querySelectorAll('tr.mat-mdc-row')).slice(0, TableComponent.AUTOFIT_MAX_ROWS);
+    rows.forEach(row => { const cell = row.children[index]; if (cell) sources.push(cell as HTMLElement); });
+    if (sources.length === 0) return;
+
+    const probe = document.createElement('table');
+    probe.className = 'jquery-table';
+    probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;top:0;left:0;width:auto;table-layout:auto;white-space:nowrap';
+    const body = probe.createTBody();
+    sources.forEach(source => {
+      const clone = source.cloneNode(true) as HTMLElement;
+      clone.style.width = 'auto';
+      clone.style.minWidth = '0';
+      clone.style.maxWidth = 'none';
+      clone.style.position = 'static';
+      body.insertRow().appendChild(clone);
+    });
+    area.appendChild(probe);
+    const width = probe.offsetWidth;
+    probe.remove();
+
+    this._seedColumnWidths();
+    this._applyColumnWidth(columnKey, Math.min(width + 2, TableComponent.MAX_AUTOFIT_WIDTH));
+    this._cdr.detectChanges();
   }
 
   /** Retourne la largeur CSS d'une colonne : px redimensionné, sinon `width` de config, sinon largeur minimale effective, sinon auto. */
@@ -1326,68 +1653,82 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   }
 
   isColumnPinned(key: string): boolean {
-    return this._pinnedColumnKey === key;
+    return this._pinnedColumnKeys.includes(key);
   }
 
-  /** Le bouton est proposé quand le tableau défile, ou toujours pour la colonne déjà épinglée (pour pouvoir la désépingler). */
+  /** Nombre maximal de colonnes épinglées (`pinning.maxColumns`, 3 par défaut). */
+  get maxPinnedColumns(): number {
+    const max = this.resolvedConfig.pinning?.maxColumns;
+    return typeof max === 'number' && max >= 1 ? Math.min(Math.floor(max), 12) : 3;
+  }
+
+  /** Le bouton est proposé quand le tableau défile, ou toujours pour une colonne déjà épinglée (pour pouvoir la désépingler). */
   showPinButton(key: string): boolean {
-    return this.isPinningEnabled && (this._isScrollable || this.isColumnPinned(key));
+    return this.isPinningEnabled && !this._editMode && (this._isScrollable || this.isColumnPinned(key));
   }
 
-  /** Une seule colonne épinglée à la fois : les autres boutons sont désactivés tant qu'une colonne est épinglée. */
+  /** Une colonne déjà épinglée peut toujours être désépinglée ; une autre ne peut l'être que sous la limite `maxPinnedColumns`. */
   canPinColumn(key: string): boolean {
-    return this._pinnedColumnKey === null || this._pinnedColumnKey === key;
+    return this.isColumnPinned(key) || this._pinnedColumnKeys.length < this.maxPinnedColumns;
   }
 
   pinButtonTitle(key: string): string {
     if (this.isColumnPinned(key)) return 'Désépingler la colonne';
     if (!this.canPinColumn(key)) {
-      const pinned = this._columnMap.get(this._pinnedColumnKey!);
-      return 'Désépinglez d\'abord ' + (pinned ? this.colLabel(pinned) : 'la colonne épinglée');
+      const max = this.maxPinnedColumns;
+      return `Limite atteinte : ${max} colonne${max > 1 ? 's' : ''} épinglée${max > 1 ? 's' : ''} au maximum`;
     }
     return 'Épingler à gauche';
   }
 
-  /** Épingle la colonne (placée en tête) ou la désépingle si elle l'était. Sans effet si une autre colonne est épinglée. */
+  /** Épingle la colonne (placée après les colonnes déjà épinglées) ou la désépingle si elle l'était. Sans effet au-delà de `maxPinnedColumns`. */
   togglePinColumn(key: string): void {
-    if (!this.isPinningEnabled || !this.canPinColumn(key)) return;
-    if (this._pinnedColumnKey === key) {
-      this._unpinColumn();
+    if (!this.isPinningEnabled || this._editMode || !this.canPinColumn(key)) return;
+    if (this.isColumnPinned(key)) {
+      this._unpinColumn(key);
     } else {
-      this._pinnedOriginalIndex = this._organizer.fields.activeFields.findIndex(c => c.key === key);
-      this._pinnedColumnKey = key;
+      const unpinned = this._organizer.fields.activeFields.filter(c => !this.isColumnPinned(c.key));
+      this._pinnedOriginalIndexes.set(key, unpinned.findIndex(c => c.key === key));
+      this._pinnedColumnKeys = [...this._pinnedColumnKeys, key];
     }
     this.refreshViewModel();
   }
 
-  /** Remet la colonne épinglée à sa position d'origine (index mémorisé avant l'épinglage). */
-  private _unpinColumn(): void {
-    const key = this._pinnedColumnKey;
-    const index = this._pinnedOriginalIndex;
-    this._pinnedColumnKey = null;
-    this._pinnedOriginalIndex = null;
+  /** Remet la colonne à sa position d'origine parmi les colonnes non épinglées (index mémorisé avant l'épinglage). */
+  private _unpinColumn(key: string): void {
+    const index = this._pinnedOriginalIndexes.get(key);
+    this._pinnedOriginalIndexes.delete(key);
+    this._pinnedColumnKeys = this._pinnedColumnKeys.filter(k => k !== key);
     const fields = this._organizer.fields.activeFields;
     const column = fields.find(c => c.key === key);
-    if (!column || index === null || index < 0) return;
-    const others = fields.filter(c => c !== column);
-    others.splice(Math.min(index, others.length), 0, column);
-    this._organizer.setActiveFields(others);
+    if (!column || index === undefined || index < 0) return;
+    const pinned = this._pinnedColumnKeys.map(k => fields.find(c => c.key === k)).filter((c): c is TableColumnProvider<T> => !!c);
+    const rest = fields.filter(c => c !== column && !pinned.includes(c));
+    rest.splice(Math.min(index, rest.length), 0, column);
+    this._organizer.setActiveFields([...pinned, ...rest]);
   }
 
-  /** Garantit que la colonne épinglée reste en première position de activeFields.
-   * Efface l'épingle si la colonne n'est plus visible. */
+  /** Libère toutes les colonnes épinglées, la dernière épinglée en premier pour que chacune retrouve sa place d'origine. */
+  private _unpinAllColumns(): void {
+    [...this._pinnedColumnKeys].reverse().forEach(key => this._unpinColumn(key));
+    this._pinnedColumnKeys = [];
+    this._pinnedOriginalIndexes.clear();
+  }
+
+  /** Garantit que les colonnes épinglées restent en tête de activeFields, dans leur ordre d'épinglage.
+   * Retire de l'épinglage les colonnes qui ne sont plus visibles. */
   private _applyPinnedOrder(): void {
-    if (!this.isPinningEnabled || this._pinnedColumnKey === null) return;
+    if (!this.isPinningEnabled || this._pinnedColumnKeys.length === 0) return;
     const fields = this._organizer.fields.activeFields;
     if (fields.length === 0) return;
-    const pinned = fields.find(c => c.key === this._pinnedColumnKey);
-    if (!pinned) {
-      this._pinnedColumnKey = null;
-      this._pinnedOriginalIndex = null;
-      return;
+    const pinned = this._pinnedColumnKeys.map(k => fields.find(c => c.key === k)).filter((c): c is TableColumnProvider<T> => !!c);
+    if (pinned.length !== this._pinnedColumnKeys.length) {
+      this._pinnedColumnKeys = pinned.map(c => c.key);
+      [...this._pinnedOriginalIndexes.keys()].filter(k => !this._pinnedColumnKeys.includes(k)).forEach(k => this._pinnedOriginalIndexes.delete(k));
     }
-    if (fields[0] === pinned) return;
-    this._organizer.setActiveFields([pinned, ...fields.filter(c => c !== pinned)]);
+    const ordered = [...pinned, ...fields.filter(c => !pinned.includes(c))];
+    if (ordered.every((c, i) => c === fields[i])) return;
+    this._organizer.setActiveFields(ordered);
   }
 
   // ── Préférences : save / clear
@@ -1403,7 +1744,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       pageSize:            this.paginator?.pageSize ?? this.pageSize,
       groupPageSize:       this.groupPageSize,
       columnWidths:        Object.keys(this._columnWidths).length ? { ...this._columnWidths } : undefined,
-      pinnedColumn:        this._pinnedColumnKey,
+      pinnedColumns:       [...this._pinnedColumnKeys],
+      pinnedColumn:        this._pinnedColumnKeys[0] ?? null,
       slicePanelCollapsed: this._slicePanelCollapsed,
       hiddenSliceKeys:     [...this._staticSliceHiddenKeys],
       dynamicSliceKeys:    dynamicSliceKeys.length ? dynamicSliceKeys : undefined,
@@ -1430,8 +1772,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     // Reset complet de l'état vers les valeurs par défaut de la config
     this.searchQuery = '';
     this._columnWidths = {};
-    this._pinnedColumnKey = null;
-    this._pinnedOriginalIndex = null;
+    this._pinnedColumnKeys = [];
+    this._pinnedOriginalIndexes.clear();
     this._slicePanelCollapsed = false;
     // Synchroniser l'état interne du slice-panel : si le composant est en état collapsed
     // (l'utilisateur l'avait fermé après la sauvegarde), le rouvrir explicitement pour
@@ -1502,10 +1844,12 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (saved.search) this.searchQuery = saved.search;
     // Largeurs colonnes
     if (saved.columnWidths) this._columnWidths = { ...saved.columnWidths };
-    // Colonne épinglée (validée ensuite par _applyPinnedOrder : colonne doit être visible)
-    if (saved.pinnedColumn !== undefined && this.isPinningEnabled) {
-      this._pinnedColumnKey = saved.pinnedColumn;
-      this._pinnedOriginalIndex = null;
+    // Colonnes épinglées (validées ensuite par _applyPinnedOrder : elles doivent être visibles).
+    // `pinnedColumn` (une seule colonne) reste lu pour les préférences enregistrées avant l'épinglage multiple.
+    const savedPins = saved.pinnedColumns ?? (saved.pinnedColumn !== undefined ? (saved.pinnedColumn ? [saved.pinnedColumn] : []) : undefined);
+    if (savedPins !== undefined && this.isPinningEnabled) {
+      this._pinnedColumnKeys = [...new Set(savedPins)].slice(0, this.maxPinnedColumns);
+      this._pinnedOriginalIndexes.clear();
     }
     // Group by
     if (saved.groupBy !== undefined) {
@@ -1736,6 +2080,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       fields: this.resolvedConfig.columns ?? [],
       sliceConfigs: this.resolvedConfig.slices ?? [],
       defaultGroupBy: this.resolvedConfig.defaultGroupBy,
+      noneLabel: this.i18n.viewNoneSelected,
     });
 
     if (!pendingPrefs && !this._defaultGroupByApplied && !this._organizer.groupBy.userCustomized && this._organizer.groupBy.activeKey != null) {
@@ -1883,8 +2228,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       // En mode groupBy, projectRows gère tout le tri internement — pas de sort global inutile
       this._allFilteredRows = categoryRows;
     } else {
-      const compareFn = this._buildSortComparator(categoryRows);
-      this._allFilteredRows = compareFn ? [...categoryRows].sort(compareFn) : categoryRows;
+      this._allFilteredRows = this._sortRows(categoryRows, this._effectiveSort());
     }
 
     // Mettre à jour le paginator avec le nouveau total
@@ -2080,22 +2424,131 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private getCategoryFilteredData(): T[] {
     const data = this._resolvedData;
 
-    let filtered = data.filter(this.activeSliceFilter);
+    const filtered = data.filter(this.activeSliceFilter);
+    this._searchBaseCount = filtered.length;
 
-    const query = this.searchQuery?.trim().toLowerCase();
-    if (query) {
-      const restrictedKeys = this.resolvedConfig.search?.searchColumns;
-      const searchCols = restrictedKeys?.length
-        ? [...this._columnMap.values()].filter(col => restrictedKeys.includes(col.key))
-        : [...this._columnMap.values()];
-      filtered = filtered.filter((row) =>
-        searchCols.some((col) => {
-          const val = this.getDisplayValueForSearch(col, row);
-          return val != null && String(val).toLowerCase().includes(query);
-        })
-      );
+    const terms = this._activeSearchTerms();
+    if (!terms.length) return filtered;
+    const searchCols = this._searchedColumns();
+    const foldedValue = (col: TableColumnProvider<T>, row: T): string => {
+      const value = this.getDisplayValueForSearch(col, row);
+      return value == null ? '' : foldText(String(value));
+    };
+    return filtered.filter(row => matchesSearch(
+      terms,
+      () => searchCols.map(col => foldedValue(col, row)),
+      key => {
+        const col = this._columnMap.get(key);
+        return col ? foldedValue(col, row) : '';
+      },
+    ));
+  }
+
+  /** Colonnes visées par les critères globaux : `search.searchColumns` si défini, sinon toutes. */
+  private _searchedColumns(): TableColumnProvider<T>[] {
+    const restrictedKeys = this.resolvedConfig.search?.searchColumns;
+    const all = [...this._columnMap.values()];
+    return restrictedKeys?.length ? all.filter(col => restrictedKeys.includes(col.key)) : all;
+  }
+
+  /** Critères de la saisie courante (mis en cache tant que la saisie et les colonnes ne changent pas). */
+  private _activeSearchTerms(): SearchTerm[] {
+    const query = this.searchQuery?.trim() ?? '';
+    if (!query) return [];
+    const cache = this._searchTermsCache;
+    if (cache?.query === query && cache.columns === this._columnMap) return cache.terms;
+    const terms = parseSearchQuery(query, buildColumnLookup(this._columnMap.values()));
+    this._searchTermsCache = { query, columns: this._columnMap, terms };
+    return terms;
+  }
+
+  /** Nombre de lignes avant la recherche texte (après les filtres de slice) : le dénominateur du compteur « n / total ». */
+  get searchBaseCount(): number { return this._searchBaseCount; }
+
+  get hasSearchQuery(): boolean { return !!this.searchQuery?.trim(); }
+
+  /** Vrai quand la recherche, et elle seule, vide le tableau : on propose alors de l'effacer. */
+  get isNoSearchResult(): boolean { return this.isEmpty && this.hasSearchQuery && this._searchBaseCount > 0; }
+
+  /**
+   * Libellés des colonnes lazy encore non chargées parmi celles que la recherche vise : leurs valeurs sont inconnues,
+   * la recherche ne peut donc pas les trouver. La référence retournée est stable tant que la liste ne change pas.
+   */
+  get searchPendingLazyColumns(): string[] {
+    const keys = new Set<string>();
+    if (this.hasSearchQuery) {
+      this._searchedColumns().forEach(col => keys.add(col.key));
+      this._activeSearchTerms().forEach(term => term.columnKey && keys.add(term.columnKey));
     }
-    return filtered;
+    const pending = [...keys]
+      .map(key => this._columnMap.get(key))
+      .filter((col): col is TableColumnProvider<T> => !!col?.lazy && this._lazyColumnStatus.get(col.key) !== 'loaded')
+      .map(col => col.header ?? col.key);
+    const signature = pending.join('\u0000');
+    if (signature !== this._pendingLazySignature) {
+      this._pendingLazySignature = signature;
+      this._pendingLazyColumns = pending;
+    }
+    return this._pendingLazyColumns;
+  }
+
+  clearSearch(): void {
+    this.searchQuery = '';
+    this.onSearchChange();
+  }
+
+  /** Surbrillance discrète des termes trouvés, repostée à chaque changement du body (pagination, tri, chargement lazy...). */
+  private _observeBodyForHighlight(scroller: HTMLElement): void {
+    if (!getSearchHighlight() || typeof MutationObserver === 'undefined') return;
+    this._ngZone.runOutsideAngular(() => {
+      this._bodyMutationObserver = new MutationObserver(() => this._scheduleHighlight());
+      this._bodyMutationObserver.observe(scroller, { childList: true, subtree: true, characterData: true });
+    });
+  }
+
+  private _scheduleHighlight(): void {
+    if (this._highlightFrame !== null || this._destroyed) return;
+    this._ngZone.runOutsideAngular(() => {
+      this._highlightFrame = requestAnimationFrame(() => {
+        this._highlightFrame = null;
+        this._applyHighlight();
+      });
+    });
+  }
+
+  private _clearHighlight(): void {
+    const registry = getSearchHighlight();
+    this._highlightRanges.forEach(range => registry?.delete(range));
+    this._highlightRanges = [];
+  }
+
+  private _applyHighlight(): void {
+    this._clearHighlight();
+    const registry = getSearchHighlight();
+    const scroller = this.tableBodyScrollRef?.nativeElement;
+    const terms = this._activeSearchTerms().filter(term => !term.exclude);
+    if (!registry || !scroller || !terms.length) return;
+
+    const globalNeedles = terms.filter(term => term.columnKey === null).map(term => term.text);
+    const keyByClass = new Map([...this._columnMap.keys()].map(key => [`mat-column-${key.replaceAll(/[^a-z0-9_-]/gi, '-')}`, key]));
+    const ranges: Range[] = [];
+    scroller.querySelectorAll<HTMLElement>('td.mat-mdc-cell:not(.group-header-cell)').forEach(cell => {
+      const className = Array.from(cell.classList).find(name => keyByClass.has(name));
+      const columnKey = className ? keyByClass.get(className) : undefined;
+      const needles = [...globalNeedles, ...terms.filter(term => term.columnKey !== null && term.columnKey === columnKey).map(term => term.text)];
+      if (!needles.length) return;
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const [start, end] of findMatchRanges(node.nodeValue ?? '', needles)) {
+          const range = new Range();
+          range.setStart(node, start);
+          range.setEnd(node, end);
+          registry.add(range);
+          ranges.push(range);
+        }
+      }
+    });
+    this._highlightRanges = ranges;
   }
 
   private projectRows(rows: T[]): any[] {
@@ -2122,93 +2575,28 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       return [{ [GROUP_HEADER_MARKER]: true, [ROW_GROUP_KEY]: key, [ROW_GROUP_COUNT]: rows.length, [ROW_GROUP_PAGE]: 0, [ROW_GROUP_PAGE_COUNT]: 1 }];
     }
 
-    const effectiveSort = this._activeSort.active && this._activeSort.direction
-      ? this._activeSort
-      : this.resolvedConfig.defaultSort ?? { active: '', direction: '' as const };
-
-    // Vérifie si le cache est encore valide (même référence de rows + même paramètres de tri/groupe)
-    const cacheValid =
-      this._groupCache !== null &&
-      this._groupCache.rows === rows &&
-      this._groupCache.key === groupKey &&
-      this._groupCache.sortOrder === this._groupBy.groupSortOrder &&
-      this._groupCache.sortBy === this._groupBy.groupSortBy &&
-      this._groupCache.sortActive === (effectiveSort.active ?? '') &&
-      this._groupCache.sortDir === (effectiveSort.direction ?? '');
-
-    let groupOrder: string[];
-    let groupMap: Map<string, T[]>;
-
-    if (cacheValid) {
-      groupOrder = this._groupCache!.order;
-      groupMap = this._groupCache!.map;
-    } else {
-      // Pré-calcul des valeurs de groupe en un seul passage (évite O(n) find() par comparaison)
-      const groupValueCache = new Map<T, string>();
-      rows.forEach(row => groupValueCache.set(row, String(this.getLazyAwareValue(groupKey, row) ?? '')));
-
-      // Pré-calcul des valeurs de tri (évite O(n log n) × getLazyAwareValue dans le comparateur)
-      const fastCompareFn = this._buildCachedSortComparator(rows, effectiveSort);
-
-      const sorted = [...rows].sort((a, b) => {
-        const va = groupValueCache.get(a)!;
-        const vb = groupValueCache.get(b)!;
-        const cmp = va.localeCompare(vb);
-        return this._groupBy.groupSortOrder === 'desc' ? -cmp : cmp;
-      });
-
-      groupOrder = [];
-      groupMap = new Map<string, T[]>();
-      sorted.forEach((row) => {
-        const groupValue = groupValueCache.get(row)!;
-        if (!groupMap.has(groupValue)) {
-          groupOrder.push(groupValue);
-          groupMap.set(groupValue, []);
-        }
-        groupMap.get(groupValue)!.push(row);
-      });
-
-      // Tri intra-groupe stocké dans le cache — évite le re-tri sur collapse/expand/pagination
-      if (fastCompareFn) {
-        const fn = fastCompareFn;
-        groupMap.forEach((groupRows, key) => {
-          groupMap.set(key, [...groupRows].sort(fn));
-        });
-      }
-
-      if (this._groupBy.groupSortBy === 'count') {
-        const dir = this._groupBy.groupSortOrder === 'desc' ? -1 : 1;
-        groupOrder.sort((a, b) => dir * (groupMap.get(a)!.length - groupMap.get(b)!.length) || a.localeCompare(b));
-      }
-
-      // Mise en cache
-      this._groupCache = {
-        rows,
-        key: groupKey,
-        sortOrder: this._groupBy.groupSortOrder,
-        sortBy: this._groupBy.groupSortBy,
-        sortActive: effectiveSort.active ?? '',
-        sortDir: effectiveSort.direction ?? '',
-        order: groupOrder,
-        map: groupMap,
-      };
-    }
-
+    const effectiveSort = this._effectiveSort();
+    const cache = this._groupMembers(rows, groupKey);
     this._totalFilteredCount = rows.length;
 
     // Protection contre les jeux de données à trop haute cardinalité
-    if (groupOrder.length > TableComponent.MAX_GROUP_COUNT) {
-      return [{ [GROUP_HEADER_MARKER]: true, [ROW_GROUP_KEY]: GROUP_KEY_TOO_MANY, [ROW_GROUP_COUNT]: groupOrder.length, [ROW_GROUP_PAGE]: 0, [ROW_GROUP_PAGE_COUNT]: 1 }];
+    if (cache.members.size > TableComponent.MAX_GROUP_COUNT) {
+      return [{ [GROUP_HEADER_MARKER]: true, [ROW_GROUP_KEY]: GROUP_KEY_TOO_MANY, [ROW_GROUP_COUNT]: cache.members.size, [ROW_GROUP_PAGE]: 0, [ROW_GROUP_PAGE_COUNT]: 1 }];
+    }
+
+    const sortColumn = effectiveSort.active ? this._columnMap.get(effectiveSort.active) : undefined;
+    if (cache.sortActive !== effectiveSort.active || cache.sortDir !== effectiveSort.direction || cache.sortColumn !== sortColumn) {
+      cache.sorted = new Map();
+      cache.sortActive = effectiveSort.active;
+      cache.sortDir = effectiveSort.direction;
+      cache.sortColumn = sortColumn;
     }
 
     const pageSize = this.groupPageSize;
     const result: any[] = [];
-    const rowIndexes = new Map<T, number>();
-    rows.forEach((row, index) => rowIndexes.set(row, index));
 
-    groupOrder.forEach((groupValue) => {
-      const groupRows = groupMap.get(groupValue)!;
-      const totalCount = groupRows.length;
+    this._groupOrder(cache).forEach((groupValue) => {
+      const totalCount = cache.members.get(groupValue)!.length;
       const currentPage = pageSize === 0 ? 0 : this._groupBy.getPage(groupValue);
       const pageCount = pageSize === 0 ? 1 : Math.max(1, Math.ceil(totalCount / pageSize));
       const collapsed = this.isGroupCollapsed(groupValue);
@@ -2218,8 +2606,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       if (!collapsed) {
         const start = pageSize === 0 ? 0 : currentPage * pageSize;
         const end = pageSize === 0 ? totalCount : Math.min(start + pageSize, totalCount);
-        groupRows.slice(start, end).forEach((row) => {
-          const idx = rowIndexes.get(row) ?? 0;
+        this._sortedGroupMembers(cache, groupValue, effectiveSort).slice(start, end).forEach((idx) => {
+          const row = rows[idx];
           const projected: any = { [ROW_RAW_KEY]: row, [ROW_INDEX_KEY]: idx, [ROW_GROUP_KEY]: groupValue };
           this.activeFields.forEach((col) => {
             projected[col.key] = this.resolveCellValue(col, row, idx);
@@ -2232,27 +2620,97 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     return result;
   }
 
-  /** Comparateur dont les valeurs de tri sont calculées une seule fois par ligne. */
-  private _buildSortComparator(rows: T[]): ((a: T, b: T) => number) | null {
-    const sort = this._activeSort.active && this._activeSort.direction
+  private _effectiveSort(): TableSortState {
+    return this._activeSort.active && this._activeSort.direction
       ? this._activeSort
       : this.resolvedConfig.defaultSort ?? { active: '', direction: '' as const };
-    return this._buildCachedSortComparator(rows, sort);
   }
 
-  private _buildCachedSortComparator(
-    rows: T[],
-    sort: TableSortState,
-  ): ((a: T, b: T) => number) | null {
-    if (!sort.active || !sort.direction) return null;
-    const sortKey = sort.active;
-    const sortDirection: 'asc' | 'desc' = sort.direction;
-    const sortValueCache = new Map<T, unknown>();
-    rows.forEach(row => sortValueCache.set(row, this.getLazyAwareValue(sortKey, row)));
-    return (left: T, right: T): number => this._applySortDirection(
-      this._compareSortValues(sortValueCache.get(left), sortValueCache.get(right)),
-      sortDirection,
-    );
+  private static _sameRows<R>(left: R[], right: R[]): boolean {
+    if (left === right) return true;
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+      if (left[i] !== right[i]) return false;
+    }
+    return true;
+  }
+
+  /** Répartit les lignes par groupe en un seul passage ; le résultat est réutilisé tant que les lignes et la colonne de groupe ne changent pas. */
+  private _groupMembers(rows: T[], groupKey: string): GroupByCache<T> {
+    const groupColumn = this._columnMap.get(groupKey);
+    const cached = this._groupCache;
+    if (cached && cached.key === groupKey && cached.groupColumn === groupColumn
+      && cached.lazyStatus === this._lazyColumnStatus && TableComponent._sameRows(cached.rows, rows)) {
+      return cached;
+    }
+
+    const members = new Map<string, number[]>();
+    for (let i = 0; i < rows.length; i++) {
+      const value = this._groupLabelOf(groupColumn, groupKey, rows[i]);
+      const list = members.get(value);
+      if (list) list.push(i);
+      else members.set(value, [i]);
+    }
+    return this._groupCache = {
+      rows, key: groupKey, groupColumn, lazyStatus: this._lazyColumnStatus, members,
+      order: null, orderBy: 'key', orderDir: 'asc',
+      sorted: new Map(), sortActive: '', sortDir: '', sortColumn: undefined,
+    };
+  }
+
+  /** Libellé de groupe : la valeur affichée dans la cellule, pas la valeur de tri (un timestamp par exemple). */
+  private _groupLabelOf(column: TableColumnProvider<T> | undefined, groupKey: string, row: T): string {
+    const raw = column?.value ? column.value(row, 0) : (row as any)?.[groupKey];
+    return String(normalizeCellValue(raw));
+  }
+
+  /** Seules les clés distinctes sont triées, jamais les lignes. */
+  private _groupOrder(cache: GroupByCache<T>): string[] {
+    const by = this._groupBy.groupSortBy;
+    const dir = this._groupBy.groupSortOrder;
+    if (cache.order && cache.orderBy === by && cache.orderDir === dir) return cache.order;
+
+    const sign = dir === 'desc' ? -1 : 1;
+    const collator = TableComponent._collator;
+    const keys = [...cache.members.keys()];
+    if (by === 'count') {
+      keys.sort((a, b) => sign * (cache.members.get(a)!.length - cache.members.get(b)!.length) || collator.compare(a, b));
+    } else {
+      keys.sort((a, b) => sign * collator.compare(a, b));
+    }
+    cache.order = keys;
+    cache.orderBy = by;
+    cache.orderDir = dir;
+    return keys;
+  }
+
+  private _sortedGroupMembers(cache: GroupByCache<T>, groupValue: string, sort: TableSortState): number[] {
+    const members = cache.members.get(groupValue)!;
+    if (!sort.active || !sort.direction) return members;
+    let sorted = cache.sorted.get(groupValue);
+    if (!sorted) {
+      const order = this._sortedOrder(members.length, i => this.getLazyAwareValue(sort.active, cache.rows[members[i]]), sort);
+      sorted = order.map(i => members[i]);
+      cache.sorted.set(groupValue, sorted);
+    }
+    return sorted;
+  }
+
+  private _sortRows(rows: T[], sort: TableSortState): T[] {
+    if (!sort.active || !sort.direction) return rows;
+    return this._sortedOrder(rows.length, i => this.getLazyAwareValue(sort.active, rows[i]), sort).map(i => rows[i]);
+  }
+
+  /** Ordre de tri (positions) : la valeur de chaque élément n'est lue qu'une fois, pas à chaque comparaison. */
+  private _sortedOrder(length: number, valueAt: (position: number) => unknown, sort: TableSortState): number[] {
+    const values = new Array<unknown>(length);
+    for (let i = 0; i < length; i++) {
+      const value = valueAt(i);
+      values[i] = typeof value === 'number' || value instanceof Date ? value : this._normalizeSortValue(value);
+    }
+    const sign = sort.direction === 'desc' ? -1 : 1;
+    const order = Array.from({ length }, (_, i) => i);
+    return order.sort((a, b) => sign * this._compareSortValues(values[a], values[b]));
   }
 
   private static readonly _collator = new Intl.Collator('fr', { sensitivity: 'accent', numeric: true });
@@ -2272,10 +2730,6 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   private _normalizeSortValue(value: any): string {
     return value == null ? '' : String(value);
-  }
-
-  private _applySortDirection(comparison: number, direction: 'asc' | 'desc'): number {
-    return direction === 'asc' ? comparison : -comparison;
   }
 
   /**

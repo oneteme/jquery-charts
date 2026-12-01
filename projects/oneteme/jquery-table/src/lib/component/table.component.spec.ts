@@ -5,6 +5,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { SlicePanelComponent } from '@oneteme/jquery-organizer';
 import { TableComponent } from './table.component';
 import { TableColumnProvider, TableProvider } from '../jquery-table.model';
+import { JqtCellDefDirective } from '../directive/jqt-cell-def.directive';
 
 interface Row { id: number; name: string; team: string; status: string; score: number; when: Date }
 
@@ -163,7 +164,7 @@ describe('TableComponent', () => {
       await t.settle();
       expect(t.cells('team')).toEqual(['Gamma', 'Gamma', 'Gamma', 'Gamma']);
       expect(t.host.searches.at(-1)).toBe('GAMMA');
-      expect(t.root().querySelector('.search-count')?.textContent?.trim()).toBe('4');
+      expect(t.root().querySelector('.search-count')?.textContent?.trim()).toBe('4 / 12');
     });
 
     it('n\'émet pas searchChange à l\'initialisation sans requête initiale', async () => {
@@ -230,6 +231,158 @@ describe('TableComponent', () => {
       await t.settle();
       expect(t.table().searchQuery).toBe('');
       expect(t.cells('name').length).toBe(5);
+    });
+
+    describe('syntaxe et pertinence', () => {
+      it('exige tous les mots, dans n\'importe quelles colonnes', async () => {
+        const t = setup({ config: { pagination: { enabled: true, pageSize: 20, pageSizeOptions: [20] } } });
+        await t.settle();
+        t.search('alpha ko');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['item-04', 'item-10']);
+      });
+
+      it('ignore les accents et la casse', async () => {
+        const rows = makeRows(3).map((r, i) => i === 1 ? { ...r, name: 'Résumé annuel' } : r);
+        const t = setup({ data: rows });
+        await t.settle();
+        t.search('RESUME');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['Résumé annuel']);
+        t.search('résumé');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['Résumé annuel']);
+      });
+
+      it('cherche une expression exacte entre guillemets', async () => {
+        const rows = makeRows(3).map((r, i) => ({ ...r, name: ['get users', 'users get', 'get'][i] }));
+        const t = setup({ data: rows });
+        await t.settle();
+        t.search('"get users"');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['get users']);
+        t.search('get users');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['get users', 'users get']);
+      });
+
+      it('exclut les lignes contenant un mot précédé de -', async () => {
+        const t = setup({ config: { pagination: { enabled: true, pageSize: 20, pageSizeOptions: [20] } } });
+        await t.settle();
+        t.search('alpha -ko');
+        await t.settle();
+        expect(t.cells('status').every(v => v === 'OK')).toBeTrue();
+        expect(t.cells('team').every(v => v === 'Alpha')).toBeTrue();
+        expect(t.cells('name').length).toBe(2);
+      });
+
+      it('limite un critère à une colonne par clé ou par libellé', async () => {
+        const t = setup({ config: { pagination: { enabled: true, pageSize: 20, pageSizeOptions: [20] } } });
+        await t.settle();
+        t.search('statut:ko');
+        await t.settle();
+        expect(t.cells('status').every(v => v === 'KO')).toBeTrue();
+        expect(t.cells('name').length).toBe(6);
+        t.search('team:"alpha" -statut:ko');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['item-01', 'item-07']);
+      });
+
+      it('garde le texte tel quel quand le préfixe n\'est pas une colonne, et ignore un colonne: encore vide', async () => {
+        const rows = makeRows(3).map((r, i) => i === 0 ? { ...r, name: 'à 17:54' } : r);
+        const t = setup({ data: rows });
+        await t.settle();
+        t.search('17:54');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['à 17:54']);
+        t.search('team:');
+        await t.settle();
+        expect(t.cells('name').length).toBe(3);
+      });
+    });
+
+    describe('retour visuel', () => {
+      const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const highlighted = () => Array.from((CSS as any).highlights.get('jqt-search') ?? [], (range: Range) => range.toString());
+
+      it('affiche « résultats / total » seulement pendant une recherche', async () => {
+        const t = setup();
+        await t.settle();
+        expect(t.root().querySelector('.search-count')?.textContent?.trim()).toBe('12');
+        expect(t.count('.search-count-total')).toBe(0);
+        t.search('beta');
+        await t.settle();
+        expect(t.root().querySelector('.search-count')?.textContent?.trim()).toBe('4 / 12');
+      });
+
+      it('propose d\'effacer la recherche quand elle ne trouve rien', async () => {
+        const t = setup();
+        await t.settle();
+        t.search('introuvable');
+        await t.settle();
+        const overlay = t.root().querySelector('.table-body-overlay')!;
+        expect(overlay.textContent).toContain('Aucun résultat pour « introuvable »');
+        (overlay.querySelector('.table-body-overlay-action') as HTMLButtonElement).click();
+        await t.settle();
+        expect(t.table().searchQuery).toBe('');
+        expect(t.count('.table-body-overlay')).toBe(0);
+      });
+
+      it('garde le message « aucune donnée » quand il n\'y a aucune ligne même avec une recherche', async () => {
+        const t = setup({ data: [] });
+        await t.settle();
+        t.search('x');
+        await t.settle();
+        expect(t.count('.table-body-overlay-action')).toBe(0);
+        expect(t.root().querySelector('.table-body-overlay')?.textContent).toContain('Aucune donnée');
+      });
+
+      it('signale les colonnes lazy non chargées, ignorées par la recherche', async () => {
+        const columns = [{ key: 'name', header: 'Nom' }, { key: 'rank', header: 'Rang', value: (row: Row) => row.id, lazy: true }] as TableColumnProvider<Row>[];
+        const t = setup({ columns });
+        await t.settle();
+        expect(t.table().searchPendingLazyColumns).toEqual([]);
+        expect(t.count('.search-lazy-hint')).toBe(0);
+        t.search('item');
+        await t.settle();
+        expect(t.table().searchPendingLazyColumns).toEqual(['Rang']);
+        expect(t.root().querySelector('.search-lazy-hint')?.getAttribute('title')).toContain('Rang');
+      });
+
+      it('met en surbrillance les termes trouvés, sans accents ni casse, et retire la surbrillance à l\'effacement', async () => {
+        const rows = makeRows(3).map((r, i) => i === 0 ? { ...r, name: 'Résumé' } : r);
+        const t = setup({ data: rows });
+        await t.settle();
+        t.search('resum');
+        await t.settle();
+        await nextFrame();
+        expect(highlighted()).toEqual(['Résum']);
+        t.search('');
+        await t.settle();
+        await nextFrame();
+        expect(highlighted()).toEqual([]);
+      });
+
+      it('ne surligne un critère de colonne que dans cette colonne et jamais un critère exclu', async () => {
+        const t = setup({ config: { pagination: { enabled: true, pageSize: 20, pageSizeOptions: [20] } } });
+        await t.settle();
+        t.search('team:alpha -item-01');
+        await t.settle();
+        await nextFrame();
+        expect(highlighted().length).toBeGreaterThan(0);
+        expect(highlighted().every(text => text === 'Alpha')).toBeTrue();
+      });
+
+      it('retire ses plages à la destruction du tableau', async () => {
+        const t = setup();
+        await t.settle();
+        t.search('alpha');
+        await t.settle();
+        await nextFrame();
+        expect(highlighted().length).toBeGreaterThan(0);
+        t.fixture.destroy();
+        expect(highlighted()).toEqual([]);
+      });
     });
   });
 
@@ -400,12 +553,89 @@ describe('TableComponent', () => {
       expect(t.groupLabels()).toEqual(['Alpha']);
     });
 
+    it('regroupe sur la valeur affichée, trie les groupes numériquement et libelle le groupe vide', async () => {
+      const rows = [
+        { id: 1, name: 'a', team: 'lot 10', status: 'OK', score: 1, when: new Date(2026, 0, 1) },
+        { id: 2, name: 'b', team: 'lot 2', status: 'OK', score: 2, when: new Date(2026, 0, 2) },
+        { id: 3, name: 'c', team: '', status: 'OK', score: 3, when: new Date(2026, 0, 3) },
+        { id: 4, name: 'd', team: 'lot 2', status: 'OK', score: 4, when: new Date(2026, 0, 4) },
+      ] as Row[];
+      const columns: TableColumnProvider<Row>[] = [
+        { key: 'name', header: 'Nom' },
+        { key: 'team', header: 'Équipe', value: r => r.team, sortValue: r => 1000 + r.id },
+      ];
+      const t = setup({ data: rows, columns });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+      expect(t.groupLabels()).toEqual(['(vide)', 'lot 2', 'lot 10']);
+      expect(t.count('.group-key-empty')).toBe(1);
+    });
+
     it('protège le navigateur quand le nombre de groupes est trop élevé', async () => {
       const t = setup({ data: makeRows(600).map((r, i) => ({ ...r, team: `team-${i}` })) });
       await t.settle();
       t.table().onGroupByChange('team');
       await t.settle();
       expect(t.count('.group-header-too-many')).toBe(1);
+    });
+
+    it('ne recalcule pas les groupes quand seul l\'ordre ou la taille de page des groupes change', async () => {
+      let teamReads = 0;
+      const columns: TableColumnProvider<Row>[] = baseColumns().map(c => c.key === 'team' ? { ...c, value: (r: Row) => { teamReads++; return r.team; } } : c);
+      const t = setup({ columns });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+      const afterGrouping = teamReads;
+      expect(afterGrouping).toBeGreaterThanOrEqual(12);
+
+      t.table().onGroupSortToggle('desc');
+      await t.settle();
+      t.table().onGroupSortByChange('count');
+      await t.settle();
+      t.table().onGroupPageSizeChange(5);
+      await t.settle();
+      expect(t.groupLabels()).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(teamReads).toBe(afterGrouping);
+
+      t.host.data = makeRows(6);
+      await t.settle();
+      expect(teamReads).toBeGreaterThan(afterGrouping);
+      expect(Array.from(t.root().querySelectorAll('.group-count-badge')).map(b => b.textContent?.trim())).toEqual(['2', '2', '2']);
+    });
+
+    it('ne trie que les groupes ouverts, une seule fois, et refait le tri quand il change', async () => {
+      let sortReads = 0;
+      const columns: TableColumnProvider<Row>[] = [
+        { key: 'name', header: 'Nom' },
+        { key: 'team', header: 'Équipe' },
+        { key: 'score', header: 'Score', sortValue: (r: Row) => { sortReads++; return r.score; } },
+      ];
+      const t = setup({ columns });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+
+      t.sortBy('score');
+      await t.settle();
+      expect(sortReads).toBe(0);
+
+      (t.root().querySelector('tr.group-header-row') as HTMLElement).click();
+      await t.settle();
+      expect(t.cells('name')).toEqual(['item-10', 'item-01']);
+      expect(sortReads).toBe(4);
+
+      (t.root().querySelectorAll('tr.group-header-row')[1] as HTMLElement).click();
+      await t.settle();
+      (t.root().querySelector('tr.group-header-row') as HTMLElement).click();
+      await t.settle();
+      expect(t.cells('name')).toEqual(['item-10', 'item-01']);
+      expect(sortReads).toBe(8);
+
+      t.sortBy('score');
+      await t.settle();
+      expect(t.cells('name')).toEqual(['item-07', 'item-04']);
     });
   });
 
@@ -434,7 +664,7 @@ describe('TableComponent', () => {
       await pick(t, 0, 'OK');
       t.search('alpha');
       await t.settle();
-      expect(t.root().querySelector('.search-count')?.textContent?.trim()).toBe('2');
+      expect(t.root().querySelector('.search-count')?.textContent?.trim()).toBe('2 / 6');
     });
 
     it('ajoute et retire un slice dynamique depuis une colonne', async () => {
@@ -700,24 +930,69 @@ describe('TableComponent', () => {
       expect(pinButton(t, 'team')!.closest('.head-cell')!.classList.contains('has-icon')).toBe(false);
     });
 
-    it('n\'épingle qu\'une colonne à la fois : les autres boutons sont désactivés tant qu\'une colonne est épinglée', async () => {
-      const t = setup({ config: { pinning: { enabled: true } }, columns: wideColumns() });
+    it('épingle plusieurs colonnes dans l\'ordre d\'épinglage et désactive les autres boutons à la limite maxColumns', async () => {
+      const t = setup({ config: { pinning: { enabled: true, maxColumns: 2 } }, columns: wideColumns() });
       await settleWide(t);
 
       pinButton(t, 'status')!.click();
       await t.settle();
+      expect(pinButton(t, 'name')!.disabled).toBe(false);
+      pinButton(t, 'name')!.click();
+      await t.settle();
       expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
-      expect(t.count('th.col-pinned')).toBe(1);
+      expect(t.count('th.col-pinned')).toBe(2);
       expect(pinButton(t, 'status')!.getAttribute('aria-pressed')).toBe('true');
-      expect(pinButton(t, 'name')!.disabled).toBe(true);
       expect(pinButton(t, 'team')!.disabled).toBe(true);
       expect(pinButton(t, 'status')!.disabled).toBe(false);
+      expect(pinButton(t, 'name')!.disabled).toBe(false);
 
-      // Une tentative directe sur une autre colonne n'a aucun effet
+      // Une tentative directe au-delà de la limite n'a aucun effet
       t.table().togglePinColumn('team');
       await t.settle();
-      expect(t.table()._pinnedColumnKey).toBe('status');
+      expect(t.table()._pinnedColumnKeys).toEqual(['status', 'name']);
       expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
+    });
+
+    it('autorise 3 colonnes épinglées par défaut', async () => {
+      const t = setup({ columns: [...wideColumns(), { key: 'score', header: 'Score', minWidth: 600 }] });
+      await settleWide(t);
+      ['score', 'status', 'name'].forEach(key => t.table().togglePinColumn(key));
+      await t.settle();
+      expect(t.table()._pinnedColumnKeys).toEqual(['score', 'status', 'name']);
+      expect(pinButton(t, 'team')!.disabled).toBe(true);
+      t.table().togglePinColumn('team');
+      expect(t.table()._pinnedColumnKeys.length).toBe(3);
+    });
+
+    it('publie le décalage left de chaque colonne épinglée et leur largeur cumulée, appliqués aux cellules du body', async () => {
+      const t = setup({ config: { pinning: { enabled: true } }, columns: wideColumns() });
+      await settleWide(t);
+      t.table().togglePinColumn('status');
+      t.table().togglePinColumn('name');
+      await t.settle();
+      const frame = t.root().querySelector<HTMLElement>('.table-frame')!;
+      expect(frame.style.getPropertyValue('--jqt-pin-0')).toBe('0px');
+      expect(parseFloat(frame.style.getPropertyValue('--jqt-pin-1'))).toBeCloseTo(600, 0);
+      expect(parseFloat(frame.style.getPropertyValue('--jqt-pin-total'))).toBeCloseTo(1200, 0);
+      const tds = Array.from(t.root().querySelectorAll<HTMLElement>('tr.mat-mdc-row:first-child td'));
+      expect(tds.map(td => getComputedStyle(td).left.replace(/\.\d+px/, 'px'))).toEqual(['0px', '600px', 'auto']);
+      expect(getComputedStyle(t.root().querySelector<HTMLElement>('td.mat-column-name')!).left).toBe('600px');
+    });
+
+    it('remet chaque colonne à sa position d\'origine quand les épingles sont retirées en ordre inverse', async () => {
+      const t = setup({ config: { pinning: { enabled: true } }, columns: wideColumns() });
+      await settleWide(t);
+      t.table().togglePinColumn('status');
+      t.table().togglePinColumn('team');
+      await t.settle();
+      expect(t.columnKeys()).toEqual(['status', 'team', 'name']);
+      t.table().togglePinColumn('team');
+      await t.settle();
+      expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
+      t.table().togglePinColumn('status');
+      await t.settle();
+      expect(t.table()._pinnedColumnKeys).toEqual([]);
+      expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
     });
 
     it('permet d\'épingler une autre colonne après avoir désépinglé la première', async () => {
@@ -745,7 +1020,7 @@ describe('TableComponent', () => {
       expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
       pinButton(t, 'status')!.click();
       await t.settle();
-      expect(t.table()._pinnedColumnKey).toBeNull();
+      expect(t.table()._pinnedColumnKeys).toEqual([]);
       expect(t.count('th.col-pinned')).toBe(0);
       expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
     });
@@ -811,76 +1086,279 @@ describe('TableComponent', () => {
       expect(t.table().tableMinWidth).toBeNull();
     });
 
-    it('garde la colonne épinglée en tête lors d\'un déplacement clavier ou glisser-déposer', async () => {
+    it('libère les colonnes épinglées à l\'entrée en mode édition, interdit l\'épinglage pendant l\'édition et les rétablit à l\'annulation', async () => {
+      const t = setup({ columns: wideColumns() });
+      await settleWide(t);
+      t.table().togglePinColumn('status');
+      t.table().togglePinColumn('team');
+      await t.settle();
+      expect(t.columnKeys()).toEqual(['status', 'team', 'name']);
+
+      t.table().enterEditMode();
+      await t.settle();
+      expect(t.table()._pinnedColumnKeys).toEqual([]);
+      expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
+      expect(t.count('.pin-btn')).toBe(0);
+      expect(t.count('th.col-pinned')).toBe(0);
+
+      t.table().togglePinColumn('team');
+      await t.settle();
+      expect(t.table()._pinnedColumnKeys).toEqual([]);
+      expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
+
+      t.table().cancelEditMode();
+      await t.settle();
+      expect(t.table()._pinnedColumnKeys).toEqual(['status', 'team']);
+      expect(t.columnKeys()).toEqual(['status', 'team', 'name']);
+      expect(t.count('th.col-pinned')).toBe(2);
+    });
+
+    it('garde les colonnes épinglées en tête lors d\'un déplacement clavier ou glisser-déposer', async () => {
       const t = setup({ config: { pinning: { enabled: true } } });
       await t.settle();
       t.table().togglePinColumn('status');
+      t.table().togglePinColumn('team');
       await t.settle();
 
       t.table().onHeaderKeyDown('status', keyEvent('ArrowRight'));
-      expect(t.columnKeys()[0]).toBe('status');
+      expect(t.columnKeys().slice(0, 2)).toEqual(['status', 'team']);
 
-      t.table().onHeaderDragStart('team', dragEvent());
+      t.table().onHeaderDragStart('name', dragEvent());
       t.table().onHeaderDrop('status', dragEvent());
       await t.settle();
-      expect(t.columnKeys()[0]).toBe('status');
+      expect(t.columnKeys().slice(0, 2)).toEqual(['status', 'team']);
       expect(t.columnKeys().length).toBe(3);
     });
 
-    it('rend la colonne épinglée sticky à gauche', async () => {
+    it('rend les colonnes épinglées fixes : sticky dans le body, compensées par transform dans l\'en-tête', async () => {
       const t = setup({ config: { pinning: { enabled: true } } });
       await t.settle();
       t.table().togglePinColumn('name');
       await t.settle();
       const th = t.root().querySelector<HTMLElement>('th.mat-column-name')!;
       const td = t.root().querySelector<HTMLElement>('td.mat-column-name')!;
-      expect(getComputedStyle(th).position).toBe('sticky');
       expect(getComputedStyle(td).position).toBe('sticky');
       expect(getComputedStyle(td).left).toBe('0px');
-      expect(Number(getComputedStyle(th).zIndex)).toBeGreaterThan(100);
+      expect(getComputedStyle(th).position).toBe('relative');
+      expect(getComputedStyle(th).transform).not.toBe('none');
+      expect(Number(getComputedStyle(th).zIndex)).toBeGreaterThan(Number(getComputedStyle(td).zIndex));
       expect(getComputedStyle(td).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
       expect(getComputedStyle(t.root().querySelector<HTMLElement>('td.mat-column-team')!).position).not.toBe('sticky');
     });
 
-    it('sauvegarde et restaure la colonne épinglée', async () => {
+    it('sauvegarde et restaure les colonnes épinglées', async () => {
       const t = setup({ config: { pinning: { enabled: true } } });
       await t.settle();
       t.table().togglePinColumn('status');
+      t.table().togglePinColumn('team');
       await t.settle();
       t.table().savePreferences();
-      expect(JSON.parse(localStorage.getItem('jqt_prefs_spec-table')!).pinnedColumn).toBe('status');
+      const saved = JSON.parse(localStorage.getItem('jqt_prefs_spec-table')!);
+      expect(saved.pinnedColumns).toEqual(['status', 'team']);
+      expect(saved.pinnedColumn).toBe('status');
       t.fixture.destroy();
 
       const restored = setup({ config: { pinning: { enabled: true } } });
       await restored.settle();
-      expect(restored.columnKeys()[0]).toBe('status');
-      expect(restored.count('th.col-pinned')).toBe(1);
+      expect(restored.columnKeys()).toEqual(['status', 'team', 'name']);
+      expect(restored.count('th.col-pinned')).toBe(2);
     });
 
-    it('ignore la colonne épinglée sauvegardée si elle n\'est plus visible', async () => {
-      savedPrefs({ ...visibleOrder, pinnedColumn: 'score' });
+    it('restaure une préférence enregistrée avec l\'ancien format (pinnedColumn seul)', async () => {
+      savedPrefs({ ...visibleOrder, pinnedColumn: 'status' });
       const t = setup({ config: { pinning: { enabled: true } } });
       await t.settle();
-      expect(t.table()._pinnedColumnKey).toBeNull();
-      expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
+      expect(t.table()._pinnedColumnKeys).toEqual(['status']);
+      expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
+    });
+
+    it('ignore les colonnes épinglées sauvegardées qui ne sont plus visibles', async () => {
+      savedPrefs({ ...visibleOrder, pinnedColumns: ['score', 'status'] });
+      const t = setup({ config: { pinning: { enabled: true } } });
+      await t.settle();
+      expect(t.table()._pinnedColumnKeys).toEqual(['status']);
+      expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
     });
 
     it('n\'applique pas l\'épingle sauvegardée quand pinning est désactivé', async () => {
-      savedPrefs({ ...visibleOrder, pinnedColumn: 'status' });
+      savedPrefs({ ...visibleOrder, pinnedColumns: ['status'] });
       const t = setup({ config: { pinning: { enabled: false } } });
       await t.settle();
-      expect(t.table()._pinnedColumnKey).toBeNull();
+      expect(t.table()._pinnedColumnKeys).toEqual([]);
       expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
     });
 
-    it('réinitialise l\'épingle avec les préférences', async () => {
+    it('réinitialise les épingles avec les préférences', async () => {
       const t = setup({ config: { pinning: { enabled: true } } });
       await t.settle();
       t.table().togglePinColumn('status');
       await t.settle();
       t.table().clearPreferences();
       await t.settle();
-      expect(t.table()._pinnedColumnKey).toBeNull();
+      expect(t.table()._pinnedColumnKeys).toEqual([]);
+    });
+  });
+
+  describe('en-tête hors du scroll', () => {
+    const wideColumns = (): TableColumnProvider<Row>[] => [
+      { key: 'name', header: 'Nom', minWidth: 600 },
+      { key: 'team', header: 'Équipe', minWidth: 600 },
+      { key: 'status', header: 'Statut', minWidth: 600 },
+    ];
+    const frame = (t: ReturnType<typeof setup>, height = '400px') => {
+      (t.fixture.debugElement.query(By.directive(TableComponent)).nativeElement as HTMLElement).style.height = height;
+    };
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+
+    it('rend l\'en-tête dans une table dédiée, en dehors du conteneur de scroll', async () => {
+      const t = setup();
+      await t.settle();
+      expect(t.count('.table-body-scroll th')).toBe(0);
+      expect(t.count('.table-body-scroll tr.mat-mdc-header-row')).toBe(0);
+      expect(t.count('.table-head-viewport th.mat-mdc-header-cell')).toBe(3);
+    });
+
+    it('aligne les colonnes de l\'en-tête sur celles du body', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      const ths = Array.from(t.root().querySelectorAll<HTMLElement>('.table-head-viewport th'));
+      const tds = Array.from(t.root().querySelectorAll<HTMLElement>('.table-body-scroll tr.mat-mdc-row:first-child td'));
+      expect(tds.length).toBe(3);
+      ths.forEach((th, i) => {
+        expect(th.getBoundingClientRect().left).toBeCloseTo(tds[i].getBoundingClientRect().left, 0);
+        expect(th.getBoundingClientRect().width).toBeCloseTo(tds[i].getBoundingClientRect().width, 0);
+      });
+    });
+
+    it('garde les mêmes largeurs de colonnes quand la première ligne du body est une ligne de groupe', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      t.table().onGroupByChange('team');
+      await t.settle();
+      expect(t.count('.group-header-row')).toBeGreaterThan(0);
+      const widths = (selector: string) => Array.from(t.root().querySelectorAll<HTMLElement>(selector)).map(c => c.style.width);
+      expect(widths('.table-head-viewport col')).toEqual(widths('.table-body-scroll col'));
+      const th = t.root().querySelector<HTMLElement>('.table-head-viewport th.mat-column-team')!;
+      expect(th.getBoundingClientRect().width).toBeCloseTo(600, 0);
+    });
+
+    it('réserve à l\'en-tête la largeur de la scrollbar verticale du body', async () => {
+      const t = setup();
+      frame(t);
+      await t.settle();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      await t.settle();
+      const scroller = t.root().querySelector<HTMLElement>('.table-body-scroll')!;
+      const head = t.root().querySelector<HTMLElement>('.table-head-viewport')!;
+      expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+      expect(head.clientWidth).toBe(scroller.clientWidth);
+    });
+
+    it('synchronise le défilement horizontal de l\'en-tête avec celui du body par transform, dans le même frame', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      const scroller = t.root().querySelector<HTMLElement>('.table-body-scroll')!;
+      const head = t.root().querySelector<HTMLElement>('.table-head-viewport')!;
+      const headTable = head.querySelector<HTMLElement>('table')!;
+      expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      scroller.scrollLeft = 120;
+      await nextFrame();
+      await nextFrame();
+      expect(scroller.scrollLeft).toBeGreaterThan(0);
+      expect(head.style.getPropertyValue('--jqt-scroll-x')).toBe(`${scroller.scrollLeft}px`);
+      expect(head.scrollLeft).toBe(0);
+      expect(new DOMMatrix(getComputedStyle(headTable).transform).m41).toBeCloseTo(-scroller.scrollLeft, 0);
+    });
+
+    it('garde une colonne épinglée de l\'en-tête fixe à l\'écran pendant le défilement', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      t.table().togglePinColumn('name');
+      await t.settle();
+      const scroller = t.root().querySelector<HTMLElement>('.table-body-scroll')!;
+      const th = t.root().querySelector<HTMLElement>('.table-head-viewport th.mat-column-name')!;
+      const td = t.root().querySelector<HTMLElement>('.table-body-scroll td.mat-column-name')!;
+      const before = th.getBoundingClientRect().left;
+      scroller.scrollLeft = 150;
+      await nextFrame();
+      await nextFrame();
+      expect(th.getBoundingClientRect().left).toBeCloseTo(before, 0);
+      expect(th.getBoundingClientRect().left).toBeCloseTo(td.getBoundingClientRect().left, 0);
+      const other = t.root().querySelector<HTMLElement>('.table-head-viewport th.mat-column-team')!;
+      const otherCell = t.root().querySelector<HTMLElement>('.table-body-scroll td.mat-column-team')!;
+      expect(other.getBoundingClientRect().left).toBeCloseTo(otherCell.getBoundingClientRect().left, 0);
+    });
+
+    it('reporte sur le body un défilement de l\'en-tête provoqué par le focus clavier', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      const scroller = t.root().querySelector<HTMLElement>('.table-body-scroll')!;
+      const head = t.root().querySelector<HTMLElement>('.table-head-viewport')!;
+      head.scrollLeft = 80;
+      await nextFrame();
+      await nextFrame();
+      expect(head.scrollLeft).toBe(0);
+      expect(scroller.scrollLeft).toBeGreaterThan(0);
+    });
+
+    it('affiche les ombres d\'indication de défilement selon les colonnes cachées de chaque côté', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      const frameEl = t.root().querySelector<HTMLElement>('.table-frame')!;
+      const scroller = t.root().querySelector<HTMLElement>('.table-body-scroll')!;
+      const opacity = (side: 'left' | 'right') => getComputedStyle(frameEl.querySelector(`.scroll-shadow-${side}`)!).opacity;
+      await new Promise(resolve => setTimeout(resolve, 250));
+      expect(frameEl.classList.contains('has-scroll-right')).toBeTrue();
+      expect(frameEl.classList.contains('has-scroll-left')).toBeFalse();
+      expect(opacity('right')).toBe('1');
+      expect(opacity('left')).toBe('0');
+
+      scroller.scrollLeft = 100;
+      await nextFrame();
+      await nextFrame();
+      expect(frameEl.classList.contains('has-scroll-left')).toBeTrue();
+      expect(frameEl.classList.contains('has-scroll-right')).toBeTrue();
+
+      scroller.scrollLeft = scroller.scrollWidth;
+      await nextFrame();
+      await nextFrame();
+      expect(frameEl.classList.contains('has-scroll-left')).toBeTrue();
+      expect(frameEl.classList.contains('has-scroll-right')).toBeFalse();
+    });
+
+    it('n\'affiche aucune ombre quand le tableau ne défile pas horizontalement', async () => {
+      const t = setup();
+      await t.settle();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const frameEl = t.root().querySelector<HTMLElement>('.table-frame')!;
+      expect(frameEl.classList.contains('has-scroll-left')).toBeFalse();
+      expect(frameEl.classList.contains('has-scroll-right')).toBeFalse();
+    });
+
+    it('place l\'ombre gauche à la limite des colonnes épinglées', async () => {
+      const t = setup({ columns: wideColumns() });
+      await t.settle();
+      t.table().togglePinColumn('name');
+      await t.settle();
+      const frameEl = t.root().querySelector<HTMLElement>('.table-frame')!;
+      const scroller = t.root().querySelector<HTMLElement>('.table-body-scroll')!;
+      scroller.scrollLeft = 100;
+      await nextFrame();
+      await nextFrame();
+      const shadow = frameEl.querySelector<HTMLElement>('.scroll-shadow-left')!;
+      const td = t.root().querySelector<HTMLElement>('td.mat-column-name')!;
+      expect(shadow.getBoundingClientRect().left).toBeCloseTo(td.getBoundingClientRect().right, 0);
+    });
+
+    it('trie au clic sur l\'en-tête', async () => {
+      const t = setup();
+      await t.settle();
+      t.root().querySelector<HTMLElement>('.table-head-viewport th.mat-column-name')!.click();
+      await t.settle();
+      t.root().querySelector<HTMLElement>('.table-head-viewport th.mat-column-name')!.click();
+      await t.settle();
+      expect(t.host.sorts.length).toBe(2);
+      expect(t.cells('name')[0]).toBe('item-12');
     });
   });
 
@@ -1225,6 +1703,194 @@ describe('TableComponent', () => {
       t.search('al');
       await t.settle();
       expect(rebuild).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mode édition', () => {
+    @Component({
+      standalone: true,
+      imports: [TableComponent, JqtCellDefDirective],
+      template: `<jquery-table [config]="config" [data]="data">
+        <ng-template jqtCellDef="score" let-row let-value="value"><b class="custom-score">{{ row.score }} pts</b></ng-template>
+      </jquery-table>`,
+    })
+    class CustomCellHost {
+      config: TableProvider<Row> = { columns: baseColumns().map(c => ({ ...c, optional: false }) as TableColumnProvider<Row>), pagination: { enabled: false }, search: { enabled: true } };
+      data: Row[] = makeRows(3).map((r, i) => ({ ...r, team: i === 0 ? '' : r.team }));
+    }
+
+    const settle = async (fixture: ComponentFixture<CustomCellHost>) => {
+      for (let round = 0; round < 6; round++) {
+        fixture.detectChanges();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('conserve le rendu réel des cellules (template custom, valeur vide) et rend les lignes inertes', async () => {
+      const fixture = TestBed.createComponent(CustomCellHost);
+      await settle(fixture);
+      const el = fixture.nativeElement as HTMLElement;
+      const table = fixture.debugElement.query(By.directive(TableComponent)).componentInstance as TableComponent<Row>;
+      const snapshot = () => Array.from(el.querySelectorAll('tr.mat-mdc-row td')).map(td => (td.textContent ?? '').trim());
+      const before = snapshot();
+      expect(el.querySelectorAll('tr.mat-mdc-row').length).toBe(3);
+      expect(el.querySelectorAll('.custom-score').length).toBe(3);
+
+      table.enterEditMode();
+      await settle(fixture);
+
+      expect(snapshot()).toEqual(before);
+      expect(el.querySelectorAll('.custom-score').length).toBe(3);
+      el.querySelectorAll('tr.mat-mdc-row').forEach(row => expect(row.hasAttribute('inert')).toBeTrue());
+    });
+
+    it('affiche une barre d\'édition avec un bouton Terminer à la place de la barre d\'outils ; Échap la ferme aussi', async () => {
+      const fixture = TestBed.createComponent(CustomCellHost);
+      await settle(fixture);
+      const el = fixture.nativeElement as HTMLElement;
+      const table = fixture.debugElement.query(By.directive(TableComponent)).componentInstance as TableComponent<Row>;
+      expect(el.querySelector('.edit-bar')).toBeNull();
+
+      table.enterEditMode();
+      await settle(fixture);
+      const done = el.querySelector<HTMLButtonElement>('.edit-bar .edit-bar-done');
+      expect(done).not.toBeNull();
+      expect(el.querySelector('.edit-confirm-btn')).toBeNull();
+
+      done!.click();
+      await settle(fixture);
+      expect(el.querySelector('.edit-bar')).toBeNull();
+      el.querySelectorAll('tr.mat-mdc-row').forEach(row => expect(row.hasAttribute('inert')).toBeFalse());
+
+      table.enterEditMode();
+      await settle(fixture);
+      el.querySelector('jquery-table')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle(fixture);
+      expect(el.querySelector('.edit-bar')).toBeNull();
+    });
+
+    it('indique le côté d\'insertion pendant un glisser-déposer et réinitialise une largeur au double-clic', async () => {
+      const fixture = TestBed.createComponent(CustomCellHost);
+      await settle(fixture);
+      const el = fixture.nativeElement as HTMLElement;
+      const table = fixture.debugElement.query(By.directive(TableComponent)).componentInstance as TableComponent<Row>;
+      table.enterEditMode();
+      await settle(fixture);
+
+      const keys = el.querySelectorAll<HTMLElement>('.table-head-viewport th.mat-mdc-header-cell');
+      expect(keys.length).toBeGreaterThan(2);
+      keys.forEach(th => expect(th.getAttribute('draggable')).toBe('true'));
+
+      const [first, second] = table.visibleColumns.map(c => c.key);
+      table.onHeaderDragStart(first, { dataTransfer: null } as unknown as DragEvent);
+      table.onHeaderDragOver(second, { preventDefault: () => undefined } as unknown as DragEvent);
+      expect(table.headerDropSide(second)).toBe('after');
+      table.onHeaderDragOver(first, { preventDefault: () => undefined } as unknown as DragEvent);
+      expect(table.headerDropSide(first)).toBeNull();
+      table.onHeaderDragEnd();
+      table.onHeaderDragStart(second, { dataTransfer: null } as unknown as DragEvent);
+      table.onHeaderDragOver(first, { preventDefault: () => undefined } as unknown as DragEvent);
+      expect(table.headerDropSide(first)).toBe('before');
+      table.onHeaderDragEnd();
+
+      table._columnWidths = { [first]: 300 };
+      table.onResizeDblClick(first, new MouseEvent('dblclick', { altKey: true }));
+      expect(table._columnWidths[first]).toBeUndefined();
+    });
+
+    it('« Annuler » restaure l\'ordre et les largeurs d\'avant l\'édition, « Terminer » les conserve', async () => {
+      const fixture = TestBed.createComponent(CustomCellHost);
+      await settle(fixture);
+      const el = fixture.nativeElement as HTMLElement;
+      const table = fixture.debugElement.query(By.directive(TableComponent)).componentInstance as TableComponent<Row>;
+      const order = () => table.visibleColumns.map(c => c.key);
+      const initial = order();
+
+      table.enterEditMode();
+      await settle(fixture);
+      table.onHeaderKeyDown(initial[0], new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      table._columnWidths = { ...table._columnWidths, [initial[0]]: 333 };
+      await settle(fixture);
+      expect(order()).not.toEqual(initial);
+
+      el.querySelector<HTMLButtonElement>('.edit-bar .edit-bar-cancel')!.click();
+      await settle(fixture);
+      expect(order()).toEqual(initial);
+      expect(table._columnWidths[initial[0]]).toBeUndefined();
+      expect(el.querySelector('.edit-bar')).toBeNull();
+
+      table.enterEditMode();
+      await settle(fixture);
+      table.onHeaderKeyDown(initial[0], new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      await settle(fixture);
+      const moved = order();
+      el.querySelector<HTMLButtonElement>('.edit-bar .edit-bar-done')!.click();
+      await settle(fixture);
+      expect(order()).toEqual(moved);
+    });
+
+    it('redimensionne au clavier (±10 / ±40 px), ajuste au contenu (Entrée) et réinitialise (Début)', async () => {
+      const fixture = TestBed.createComponent(CustomCellHost);
+      await settle(fixture);
+      const el = fixture.nativeElement as HTMLElement;
+      const table = fixture.debugElement.query(By.directive(TableComponent)).componentInstance as TableComponent<Row>;
+      table.enterEditMode();
+      await settle(fixture);
+      const key = table.visibleColumns[0].key;
+      const press = (k: string, shiftKey = false) => {
+        const handle = el.querySelector<HTMLElement>('.table-head-viewport th .col-resize-handle')!;
+        handle.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey, bubbles: true, cancelable: true }));
+      };
+
+      table._columnWidths = { [key]: 400 };
+      await settle(fixture);
+      press('ArrowRight');
+      expect(table._columnWidths[key]).toBe(410);
+      press('ArrowLeft', true);
+      expect(table._columnWidths[key]).toBe(370);
+
+      press('Enter');
+      const fitted = table._columnWidths[key];
+      expect(fitted).toBeGreaterThanOrEqual(60);
+      expect(fitted).toBeLessThan(370);
+
+      press('Home');
+      expect(table._columnWidths[key]).toBeUndefined();
+    });
+
+    it('un resize au pointeur suit le curseur, et Échap annule le geste sans quitter le mode édition', async () => {
+      const fixture = TestBed.createComponent(CustomCellHost);
+      await settle(fixture);
+      const el = fixture.nativeElement as HTMLElement;
+      const table = fixture.debugElement.query(By.directive(TableComponent)).componentInstance as TableComponent<Row>;
+      table.enterEditMode();
+      await settle(fixture);
+      const key = table.visibleColumns[0].key;
+      const handle = el.querySelector<HTMLElement>('.table-head-viewport th .col-resize-handle')!;
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const pointer = (type: string, clientX: number, target: EventTarget = window) =>
+        target.dispatchEvent(new PointerEvent(type, { clientX, pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, cancelable: true }));
+
+      pointer('pointerdown', 100, handle);
+      const start = table._columnWidths[key];
+      expect(table.resizingKey).toBe(key);
+      pointer('pointermove', 160);
+      await frame();
+      expect(table._columnWidths[key]).toBe(start + 60);
+      pointer('pointerup', 160);
+      expect(table.resizingKey).toBeNull();
+      expect(table._columnWidths[key]).toBe(start + 60);
+
+      pointer('pointerdown', 100, handle);
+      pointer('pointermove', 220);
+      await frame();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(table.resizingKey).toBeNull();
+      expect(table._columnWidths[key]).toBe(start + 60);
+      await settle(fixture);
+      expect(el.querySelector('.edit-bar')).not.toBeNull();
     });
   });
 });
