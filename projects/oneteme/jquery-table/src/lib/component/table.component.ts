@@ -1207,6 +1207,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   // ── Gestion des colonnes
 
   onAddColumn(column: TableColumnProvider<T>): void {
+    this._seedColumnWidths();
     this._organizer.addField(column);
     this._preservePageIndex = this.paginator?.pageIndex ?? null;
     this.refreshViewModel();
@@ -1224,6 +1225,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     }
 
     if (!checked && isVisible) {
+      this._seedColumnWidths();
       const removed = this._organizer.removeField(column.key);
       if (!removed) return;
       this._preservePageIndex = this.paginator?.pageIndex ?? null;
@@ -1240,6 +1242,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     event?.stopPropagation();
     const column = this.activeFields.find(item => item.key === columnKey);
     if (!column) return;
+    this._seedColumnWidths();
     const removed = this._organizer.removeField(columnKey);
     if (!removed) return;
     this.refreshViewModel();
@@ -1481,7 +1484,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (!headEl) return;
     headEl.querySelectorAll<HTMLElement>('th.mat-mdc-header-cell').forEach(thEl => {
       const colKey = this._columnKeyOf(thEl);
-      if (colKey && this._columnWidths[colKey] == null) {
+      if (colKey && this._columnWidths[colKey] == null && thEl.offsetWidth > 0) {
         this._columnWidths = { ...this._columnWidths, [colKey]: thEl.offsetWidth };
       }
     });
@@ -1636,12 +1639,14 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this._cdr.detectChanges();
   }
 
-  /** Retourne la largeur CSS d'une colonne : px redimensionné, sinon `width` de config, sinon largeur minimale effective, sinon auto. */
+  /** Retourne la largeur CSS d'une colonne : px redimensionné, sinon `width` de config (en % borné par sa largeur minimale), sinon largeur minimale effective, sinon auto. */
   getColumnWidth(key: string): string {
     if (this._columnWidths[key] != null) return this._columnWidths[key] + 'px';
     const col = this._columnMap.get(key);
-    if (col?.width) return col.width;
     const minWidth = col ? this._effectiveMinWidth(col) : undefined;
+    if (col?.width) {
+      return minWidth != null && col.width.trim().endsWith('%') ? `max(${col.width}, ${minWidth}px)` : col.width;
+    }
     if (minWidth != null) return minWidth + 'px';
     return 'auto';
   }

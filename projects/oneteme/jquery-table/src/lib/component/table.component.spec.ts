@@ -1086,6 +1086,32 @@ describe('TableComponent', () => {
       expect(t.table().tableMinWidth).toBeNull();
     });
 
+    it('borne une largeur en % par minWidth sans remplacer la largeur en %', async () => {
+      const t = setup({
+        columns: [
+          { key: 'name', header: 'Nom', width: '30%', minWidth: 200 },
+          { key: 'team', header: 'Équipe', width: '70%' },
+        ],
+      });
+      await t.settle();
+      expect(t.table().getColumnWidth('name')).toBe('max(30%, 200px)');
+      expect(t.table().getColumnWidth('team')).toBe('70%');
+    });
+
+    it('fige les largeurs rendues des colonnes existantes à l\'ajout d\'une colonne', async () => {
+      const t = setup({
+        columns: [
+          { key: 'name', header: 'Nom', width: '50%' },
+          { key: 'team', header: 'Équipe', width: '50%' },
+        ],
+      });
+      await t.settle();
+      t.table().onAddColumn({ key: 'status', header: 'Statut' });
+      await t.settle();
+      expect(t.table().getColumnWidth('name')).toMatch(/^\d+px$/);
+      expect(t.table().getColumnWidth('team')).toMatch(/^\d+px$/);
+    });
+
     it('libère les colonnes épinglées à l\'entrée en mode édition, interdit l\'épinglage pendant l\'édition et les rétablit à l\'annulation', async () => {
       const t = setup({ columns: wideColumns() });
       await settleWide(t);
