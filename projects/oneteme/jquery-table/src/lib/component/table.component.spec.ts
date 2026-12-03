@@ -1094,7 +1094,20 @@ describe('TableComponent', () => {
         ],
       });
       await t.settle();
+      const viewport = (t.root().querySelector('.table-body-scroll') as HTMLElement).clientWidth;
       expect(t.table().getColumnWidth('name')).toBe('100000px');
+      expect(t.table().getColumnWidth('team')).toBe(`${Math.max(0, viewport - 100000)}px`);
+    });
+
+    it('garde les % tels quels tant qu\'aucun minWidth n\'est atteint', async () => {
+      const t = setup({
+        columns: [
+          { key: 'name', header: 'Nom', width: '30%', minWidth: 1 },
+          { key: 'team', header: 'Équipe', width: '70%' },
+        ],
+      });
+      await t.settle();
+      expect(t.table().getColumnWidth('name')).toBe('30%');
       expect(t.table().getColumnWidth('team')).toBe('70%');
     });
 

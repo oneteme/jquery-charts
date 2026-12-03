@@ -251,7 +251,15 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private _sanitizer = inject(DomSanitizer);
   private readonly _svgHtmlCache = new Map<string, SafeHtml>();
   private _tableShellResizeObserver?: ResizeObserver;
-  private _tableShellWidth: number | null = null;
+  /** Largeur utile du corps défilant, sans la gouttière de la barre de défilement verticale. */
+  private _tableViewportWidth: number | null = null;
+  private _percentWidthsCache?: {
+    viewport: number;
+    columns: TableColumnProvider<T>[];
+    frozen: Record<string, number>;
+    map: Map<string, TableColumnProvider<T>>;
+    widths: Map<string, number>;
+  };
   private _tableOverflowObserver?: ResizeObserver;
   private _unbindHeaderScroll?: () => void;
   /** Vrai quand le tableau déborde de son conteneur (défilement) : le bouton d'épinglage n'est alors proposé. */
@@ -521,15 +529,16 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   private _observeTableShellWidth(): void {
     const tableShell = this.tableShellRef?.nativeElement;
-    if (!tableShell || typeof ResizeObserver === 'undefined') return;
+    const scroller = this.tableBodyScrollRef?.nativeElement;
+    if (!tableShell || !scroller || typeof ResizeObserver === 'undefined') return;
 
-    this._tableShellResizeObserver = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      const compact = width < 660;
+    this._tableShellResizeObserver = new ResizeObserver(() => {
+      const viewportWidth = scroller.clientWidth;
+      const compact = tableShell.clientWidth < 660;
       const label = compact ? 'Par page :' : this._fullItemsPerPageLabel;
       const labelChanged = this._paginatorIntl.itemsPerPageLabel !== label;
-      if (!labelChanged && this._tableShellWidth === width) return;
-      this._tableShellWidth = width;
+      if (!labelChanged && this._tableViewportWidth === viewportWidth) return;
+      this._tableViewportWidth = viewportWidth;
 
       this._ngZone.run(() => {
         if (labelChanged) {
@@ -540,6 +549,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       });
     });
     this._tableShellResizeObserver.observe(tableShell);
+    this._tableShellResizeObserver.observe(scroller);
   }
 
   private _applyPendingDynamicSliceKeys(): void {
@@ -1645,18 +1655,57 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this._cdr.detectChanges();
   }
 
-  /** Retourne la largeur CSS d'une colonne : px redimensionné, sinon `width` de config (en % borné en px par sa largeur minimale), sinon largeur minimale effective, sinon auto. */
+  /** Largeur CSS d'une colonne : px figé, sinon `width` de config (en % résolu en px par `_percentColumnWidths`), sinon largeur minimale effective, sinon auto. */
   getColumnWidth(key: string): string {
     if (this._columnWidths[key] != null) return this._columnWidths[key] + 'px';
     const col = this._columnMap.get(key);
-    const minWidth = col ? this._effectiveMinWidth(col) : undefined;
     if (col?.width) {
-      const width = col.width.trim();
-      if (minWidth == null || !width.endsWith('%') || this._tableShellWidth === null) return col.width;
-      return Math.round(Math.max(parseFloat(width) * this._tableShellWidth / 100, minWidth)) + 'px';
+      const px = this._tableViewportWidth !== null ? this._percentColumnWidths().get(key) : undefined;
+      return px != null ? px + 'px' : col.width;
     }
+    const minWidth = col ? this._effectiveMinWidth(col) : undefined;
     if (minWidth != null) return minWidth + 'px';
     return 'auto';
+  }
+
+  /** Largeurs px des colonnes en % (non figées). Chaque colonne reçoit sa part du viewport, mais jamais moins que son minWidth :
+   * les colonnes sous leur plancher sont fixées à celui-ci et le reste se partage proportionnellement à leurs %.
+   * Le total ne dépasse donc pas le viewport, sauf si les planchers seuls le dépassent.
+   * Vide tant qu'aucun plancher n'est atteint : les % restent alors tels quels. */
+  private _percentColumnWidths(): Map<string, number> {
+    const viewport = this._tableViewportWidth ?? 0;
+    const cache = this._percentWidthsCache;
+    if (cache && cache.viewport === viewport && cache.columns === this.activeFields && cache.frozen === this._columnWidths && cache.map === this._columnMap) {
+      return cache.widths;
+    }
+    const pct = (c: TableColumnProvider<T>) => Number.parseFloat(c.width ?? '0');
+    const pool = this.activeFields.filter(c => this._columnWidths[c.key] == null && c.width?.trim().endsWith('%'));
+    const widths = new Map<string, number>();
+    let free = pool;
+    let space = Math.max(0, viewport * pool.reduce((sum, c) => sum + pct(c), 0) / 100);
+    let pinned = true;
+    while (pinned && free.length) {
+      pinned = false;
+      const totalPct = free.reduce((sum, c) => sum + pct(c), 0);
+      for (const col of free) {
+        const floor = this._effectiveMinWidth(col) ?? 0;
+        if (totalPct > 0 && (pct(col) / totalPct) * space < floor) {
+          widths.set(col.key, floor);
+          space = Math.max(0, space - floor);
+          free = free.filter(c => c !== col);
+          pinned = true;
+          break;
+        }
+      }
+    }
+    if (widths.size > 0) {
+      const totalPct = free.reduce((sum, c) => sum + pct(c), 0);
+      for (const col of free) {
+        widths.set(col.key, totalPct > 0 ? Math.floor((pct(col) / totalPct) * space) : 0);
+      }
+    }
+    this._percentWidthsCache = { viewport, columns: this.activeFields, frozen: this._columnWidths, map: this._columnMap, widths };
+    return widths;
   }
 
   // ── Épinglage de colonne
