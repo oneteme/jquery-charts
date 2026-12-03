@@ -251,6 +251,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private _sanitizer = inject(DomSanitizer);
   private readonly _svgHtmlCache = new Map<string, SafeHtml>();
   private _tableShellResizeObserver?: ResizeObserver;
+  private _tableShellWidth: number | null = null;
   private _tableOverflowObserver?: ResizeObserver;
   private _unbindHeaderScroll?: () => void;
   /** Vrai quand le tableau déborde de son conteneur (défilement) : le bouton d'épinglage n'est alors proposé. */
@@ -523,13 +524,18 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (!tableShell || typeof ResizeObserver === 'undefined') return;
 
     this._tableShellResizeObserver = new ResizeObserver(([entry]) => {
-      const compact = entry.contentRect.width < 660;
+      const width = entry.contentRect.width;
+      const compact = width < 660;
       const label = compact ? 'Par page :' : this._fullItemsPerPageLabel;
-      if (this._paginatorIntl.itemsPerPageLabel === label) return;
+      const labelChanged = this._paginatorIntl.itemsPerPageLabel !== label;
+      if (!labelChanged && this._tableShellWidth === width) return;
+      this._tableShellWidth = width;
 
       this._ngZone.run(() => {
-        this._paginatorIntl.itemsPerPageLabel = label;
-        this._paginatorIntl.changes.next();
+        if (labelChanged) {
+          this._paginatorIntl.itemsPerPageLabel = label;
+          this._paginatorIntl.changes.next();
+        }
         this._cdr.markForCheck();
       });
     });
@@ -1639,13 +1645,15 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this._cdr.detectChanges();
   }
 
-  /** Retourne la largeur CSS d'une colonne : px redimensionné, sinon `width` de config (en % borné par sa largeur minimale), sinon largeur minimale effective, sinon auto. */
+  /** Retourne la largeur CSS d'une colonne : px redimensionné, sinon `width` de config (en % borné en px par sa largeur minimale), sinon largeur minimale effective, sinon auto. */
   getColumnWidth(key: string): string {
     if (this._columnWidths[key] != null) return this._columnWidths[key] + 'px';
     const col = this._columnMap.get(key);
     const minWidth = col ? this._effectiveMinWidth(col) : undefined;
     if (col?.width) {
-      return minWidth != null && col.width.trim().endsWith('%') ? `max(${col.width}, ${minWidth}px)` : col.width;
+      const width = col.width.trim();
+      if (minWidth == null || !width.endsWith('%') || this._tableShellWidth === null) return col.width;
+      return Math.round(Math.max(parseFloat(width) * this._tableShellWidth / 100, minWidth)) + 'px';
     }
     if (minWidth != null) return minWidth + 'px';
     return 'auto';

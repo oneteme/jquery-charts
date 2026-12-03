@@ -1086,15 +1086,15 @@ describe('TableComponent', () => {
       expect(t.table().tableMinWidth).toBeNull();
     });
 
-    it('borne une largeur en % par minWidth sans remplacer la largeur en %', async () => {
+    it('convertit une largeur en % en px bornée par minWidth une fois le conteneur mesuré', async () => {
       const t = setup({
         columns: [
-          { key: 'name', header: 'Nom', width: '30%', minWidth: 200 },
+          { key: 'name', header: 'Nom', width: '30%', minWidth: 100000 },
           { key: 'team', header: 'Équipe', width: '70%' },
         ],
       });
       await t.settle();
-      expect(t.table().getColumnWidth('name')).toBe('max(30%, 200px)');
+      expect(t.table().getColumnWidth('name')).toBe('100000px');
       expect(t.table().getColumnWidth('team')).toBe('70%');
     });
 
