@@ -220,6 +220,8 @@
   overflow-y: auto;
   min-height: 0;
 
+  // Gouttière toujours réservée : la largeur utile (clientWidth) ne change pas à l'apparition de la scrollbar verticale.
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--jqt-border-color) transparent;
 
