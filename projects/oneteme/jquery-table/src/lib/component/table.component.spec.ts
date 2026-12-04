@@ -269,7 +269,7 @@ describe('TableComponent', () => {
       it('exclut les lignes contenant un mot précédé de -', async () => {
         const t = setup({ config: { pagination: { enabled: true, pageSize: 20, pageSizeOptions: [20] } } });
         await t.settle();
-        t.search('alpha -ko');
+        t.search('alpha --ko');
         await t.settle();
         expect(t.cells('status').every(v => v === 'OK')).toBeTrue();
         expect(t.cells('team').every(v => v === 'Alpha')).toBeTrue();
@@ -283,7 +283,7 @@ describe('TableComponent', () => {
         await t.settle();
         expect(t.cells('status').every(v => v === 'KO')).toBeTrue();
         expect(t.cells('name').length).toBe(6);
-        t.search('team:"alpha" -statut:ko');
+        t.search('team:"alpha" --statut:ko');
         await t.settle();
         expect(t.cells('name')).toEqual(['item-01', 'item-07']);
       });
@@ -366,7 +366,7 @@ describe('TableComponent', () => {
       it('ne surligne un critère de colonne que dans cette colonne et jamais un critère exclu', async () => {
         const t = setup({ config: { pagination: { enabled: true, pageSize: 20, pageSizeOptions: [20] } } });
         await t.settle();
-        t.search('team:alpha -item-01');
+        t.search('team:alpha --item-01');
         await t.settle();
         await nextFrame();
         expect(highlighted().length).toBeGreaterThan(0);
@@ -1109,6 +1109,21 @@ describe('TableComponent', () => {
       await t.settle();
       expect(t.table().getColumnWidth('name')).toBe('30%');
       expect(t.table().getColumnWidth('team')).toBe('70%');
+    });
+
+    it('retire les colonnes en px fixe de la largeur répartie entre les colonnes en %', async () => {
+      const t = setup({
+        columns: [
+          { key: 'name', header: 'Nom', width: '50%', minWidth: 900 },
+          { key: 'team', header: 'Équipe', width: '50%' },
+          { key: 'status', header: 'Statut', width: '100px' },
+        ],
+      });
+      await t.settle();
+      const viewport = (t.root().querySelector('.table-body-scroll') as HTMLElement).clientWidth;
+      expect(t.table().getColumnWidth('name')).toBe('900px');
+      expect(t.table().getColumnWidth('team')).toBe(`${Math.max(0, viewport - 100 - 900)}px`);
+      expect(t.table().getColumnWidth('status')).toBe('100px');
     });
 
     it('fige les largeurs rendues des colonnes existantes à l\'ajout d\'une colonne', async () => {

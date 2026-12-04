@@ -1670,6 +1670,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
 
   /** Largeurs px des colonnes en % (non figées). Chaque colonne reçoit sa part du viewport, mais jamais moins que son minWidth :
    * les colonnes sous leur plancher sont fixées à celui-ci et le reste se partage proportionnellement à leurs %.
+   * Les colonnes à largeur px fixe (non figées) sont retirées du viewport avant ce partage.
    * Le total ne dépasse donc pas le viewport, sauf si les planchers seuls le dépassent.
    * Vide tant qu'aucun plancher n'est atteint : les % restent alors tels quels. */
   private _percentColumnWidths(): Map<string, number> {
@@ -1680,9 +1681,12 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     }
     const pct = (c: TableColumnProvider<T>) => Number.parseFloat(c.width ?? '0');
     const pool = this.activeFields.filter(c => this._columnWidths[c.key] == null && c.width?.trim().endsWith('%'));
+    const fixedPx = this.activeFields
+      .filter(c => this._columnWidths[c.key] == null && c.width?.trim().toLowerCase().endsWith('px'))
+      .reduce((sum, c) => sum + Number.parseFloat(c.width ?? '0'), 0);
     const widths = new Map<string, number>();
     let free = pool;
-    let space = Math.max(0, viewport * pool.reduce((sum, c) => sum + pct(c), 0) / 100);
+    let space = Math.max(0, (viewport - fixedPx) * pool.reduce((sum, c) => sum + pct(c), 0) / 100);
     let pinned = true;
     while (pinned && free.length) {
       pinned = false;

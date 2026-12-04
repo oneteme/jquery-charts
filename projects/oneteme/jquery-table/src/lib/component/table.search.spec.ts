@@ -16,11 +16,23 @@ describe('table.search', () => {
 
   describe('parseSearchQuery', () => {
     it('sépare les mots, les phrases, les exclusions et les colonnes', () => {
-      expect(parse('get "exact phrase" -skip statut:ko')).toEqual([
+      expect(parse('get "exact phrase" --skip statut:ko')).toEqual([
         { text: 'get', exclude: false, columnKey: null },
         { text: 'exact phrase', exclude: false, columnKey: null },
         { text: 'skip', exclude: true, columnKey: null },
         { text: 'ko', exclude: false, columnKey: 'status' },
+      ]);
+    });
+
+    it('garde un tiret simple en début de mot comme texte', () => {
+      expect(parse('-skip')).toEqual([{ text: '-skip', exclude: false, columnKey: null }]);
+    });
+
+    it('reconnaît un libellé de colonne contenant des espaces', () => {
+      expect(parse('temps de réponse:40ms')).toEqual([{ text: '40ms', exclude: false, columnKey: 'responseTime' }]);
+      expect(parse('get temps de réponse:40ms')).toEqual([
+        { text: 'get', exclude: false, columnKey: null },
+        { text: '40ms', exclude: false, columnKey: 'responseTime' },
       ]);
     });
 
@@ -32,7 +44,7 @@ describe('table.search', () => {
     });
 
     it('accepte une valeur entre guillemets pour une colonne et une exclusion ciblée', () => {
-      expect(parse('-host:"my host"')).toEqual([{ text: 'my host', exclude: true, columnKey: 'host' }]);
+      expect(parse('--host:"my host"')).toEqual([{ text: 'my host', exclude: true, columnKey: 'host' }]);
     });
 
     it('garde le texte brut quand le préfixe n\'est pas une colonne', () => {
@@ -42,7 +54,7 @@ describe('table.search', () => {
 
     it('ignore les critères vides ou en cours de saisie', () => {
       expect(parse('status:')).toEqual([]);
-      expect(parse('-')).toEqual([]);
+      expect(parse('--')).toEqual([]);
       expect(parse('  ""  ')).toEqual([]);
       expect(parse('')).toEqual([]);
     });
@@ -62,11 +74,12 @@ describe('table.search', () => {
     });
 
     it('applique exclusions et ciblage', () => {
+      expect(run('--ko')).toBeFalse();
+      expect(run('--ok')).toBeTrue();
       expect(run('-ko')).toBeFalse();
-      expect(run('-ok')).toBeTrue();
       expect(run('statut:ko')).toBeTrue();
       expect(run('host:ko')).toBeFalse();
-      expect(run('-host:ko')).toBeTrue();
+      expect(run('--host:ko')).toBeTrue();
     });
 
     it('ne calcule les valeurs globales que si un critère global existe', () => {

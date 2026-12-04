@@ -3,11 +3,11 @@
  * et repérage des occurrences pour la surbrillance. Aucune dépendance au composant.
  */
 
-/** Un critère de la requête : `mot`, `"expression exacte"`, `-exclu`, `colonne:valeur`. */
+/** Un critère de la requête : `mot`, `"expression exacte"`, `--exclu`, `colonne:valeur`. */
 export interface SearchTerm {
   /** Texte recherché, déjà normalisé par `foldText`. */
   text: string;
-  /** `-mot` : la ligne ne doit PAS le contenir. */
+  /** `--mot` : la ligne ne doit PAS le contenir. */
   exclude: boolean;
   /** `colonne:valeur` : limite le critère à cette colonne (clé). `null` = toutes les colonnes cherchées. */
   columnKey: string | null;
@@ -15,12 +15,16 @@ export interface SearchTerm {
 
 const COMBINING_MARKS = /\p{M}/gu;
 const ASCII_ONLY = /^[\x00-\x7F]*$/;
-// [-] [colonne:] ("phrase" | mot) ; une phrase non fermée court jusqu'à la fin de la saisie.
-const TOKEN = /(-)?(?:([^\s:"]+):)?(?:"([^"]*)"?|(\S*))/g;
+const WHITESPACE = /\s/;
 
 /** Minuscules sans accents : « Résumé » et « resume » deviennent identiques. */
 export function foldText(value: string): string {
   return ASCII_ONLY.test(value) ? value.toLowerCase() : value.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase();
+}
+
+/** Nom de colonne comparable : sans accents, sans casse, espaces réduits à un seul. */
+function normalizeName(value: string): string {
+  return foldText(value).replaceAll(/\s+/g, ' ').trim();
 }
 
 /** Table nom de colonne normalisé → clé, à partir de la clé, du libellé et du libellé sans espaces. La clé est prioritaire. */
@@ -28,7 +32,7 @@ export function buildColumnLookup(columns: Iterable<{ key: string; header?: stri
   const lookup = new Map<string, string>();
   const list = [...columns];
   const add = (name: string, key: string) => {
-    const folded = foldText(name);
+    const folded = normalizeName(name);
     if (folded && !lookup.has(folded)) lookup.set(folded, key);
   };
   list.forEach(column => add(column.key, column.key));
@@ -41,26 +45,75 @@ export function buildColumnLookup(columns: Iterable<{ key: string; header?: stri
 }
 
 /**
- * Découpe la saisie en critères. Tous doivent être satisfaits (ET). Un préfixe `nom:` n'est interprété comme un filtre
- * de colonne que si `nom` désigne une colonne connue : `17:54` ou `points:500` restent de simples textes.
+ * Découpe la saisie en critères. Tous doivent être satisfaits (ET). `--mot` exclut la ligne qui le contient ; un `-`
+ * isolé fait partie du texte. Un préfixe `nom:` n'est un filtre de colonne que si `nom` désigne une colonne connue, libellé
+ * avec espaces compris (`temps de réponse:40ms`) : `17:54` ou `points:500` restent de simples textes.
  * Un `colonne:` encore sans valeur (saisie en cours) est ignoré.
  */
 export function parseSearchQuery(query: string, columnLookup: ReadonlyMap<string, string>): SearchTerm[] {
   const terms: SearchTerm[] = [];
-  for (const match of query.matchAll(TOKEN)) {
-    const exclude = match[1] === '-';
-    const columnName = match[2];
-    const value = match[3] ?? match[4] ?? '';
-    const columnKey = columnName === undefined ? null : columnLookup.get(foldText(columnName)) ?? null;
-    if (columnName !== undefined && columnKey === null) {
-      const text = foldText(`${columnName}:${value}`);
-      if (text.trim()) terms.push({ text, exclude, columnKey: null });
-      continue;
-    }
+  const add = (value: string, exclude: boolean, columnKey: string | null) => {
     const text = foldText(value);
     if (text.trim()) terms.push({ text, exclude, columnKey });
+  };
+  let pos = 0;
+  while (pos < query.length) {
+    if (WHITESPACE.test(query[pos])) {
+      pos++;
+      continue;
+    }
+    const exclude = query.startsWith('--', pos);
+    if (exclude) pos += 2;
+    if (pos >= query.length || WHITESPACE.test(query[pos])) continue;
+
+    if (query[pos] === '"') {
+      // Une phrase non fermée court jusqu'à la fin de la saisie.
+      const close = query.indexOf('"', pos + 1);
+      add(close === -1 ? query.slice(pos + 1) : query.slice(pos + 1, close), exclude, null);
+      pos = close === -1 ? query.length : close + 1;
+      continue;
+    }
+
+    const column = matchColumn(query, pos, columnLookup);
+    if (column) {
+      const valueStart = column.colon + 1;
+      let valueEnd: number;
+      let value: string;
+      if (query[valueStart] === '"') {
+        const close = query.indexOf('"', valueStart + 1);
+        value = query.slice(valueStart + 1, close === -1 ? query.length : close);
+        valueEnd = close === -1 ? query.length : close + 1;
+      } else {
+        valueEnd = wordEnd(query, valueStart);
+        value = query.slice(valueStart, valueEnd);
+      }
+      add(value, exclude, column.columnKey);
+      pos = valueEnd;
+      continue;
+    }
+
+    const end = wordEnd(query, pos);
+    add(query.slice(pos, end), exclude, null);
+    pos = end;
   }
   return terms;
+}
+
+/** Colonne désignée par `nom:` au début de `start` ; le nom peut contenir des espaces mais ne franchit ni guillemet ni fin de mot. */
+function matchColumn(query: string, start: number, columnLookup: ReadonlyMap<string, string>): { columnKey: string; colon: number } | null {
+  for (let i = start; i < query.length && query[i] !== '"'; i++) {
+    if (query[i] === ':') {
+      const columnKey = columnLookup.get(normalizeName(query.slice(start, i)));
+      return columnKey === undefined ? null : { columnKey, colon: i };
+    }
+  }
+  return null;
+}
+
+function wordEnd(query: string, from: number): number {
+  let end = from;
+  while (end < query.length && !WHITESPACE.test(query[end])) end++;
+  return end;
 }
 
 /**
