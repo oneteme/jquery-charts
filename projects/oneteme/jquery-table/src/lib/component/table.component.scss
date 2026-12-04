@@ -220,6 +220,8 @@
   overflow-y: auto;
   min-height: 0;
 
+  // Gouttière toujours réservée : la largeur utile (clientWidth) ne change pas à l'apparition de la scrollbar verticale.
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--jqt-border-color) transparent;
 
@@ -249,18 +251,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  max-width: 80%;
+  gap: 8px;
+  max-width: 90%;
   text-align: center;
 }
 
 .table-body-overlay-action {
   pointer-events: auto;
-  border: none;
+  margin-top: 4px;
+  padding: 6px 16px;
+  border: 1px solid var(--jqt-primary-color);
+  border-radius: 8px;
   background: none;
-  padding: 2px 8px;
-  border-radius: 6px;
   font-size: 13px;
+  font-weight: 600;
   color: var(--jqt-primary-color);
   cursor: pointer;
 
@@ -269,8 +273,79 @@
 }
 
 .table-body-overlay-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 440px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--jqt-surface-alt-color);
   font-size: 12px;
+  color: var(--jqt-text-secondary);
+  text-align: left;
+
+  mat-icon { flex-shrink: 0; font-size: 16px; width: 16px; height: 16px; color: var(--jqt-primary-color); }
+}
+
+.search-empty-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-empty-icon {
+  width: 24px;
+  height: 24px;
+  font-size: 24px;
   color: var(--jqt-text-muted);
+}
+
+.table-body-overlay-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--jqt-text-color);
+}
+
+// Aide à la syntaxe : carte compacte, exemples en code à gauche, explication à droite.
+.search-syntax-card {
+  width: min(440px, 100%);
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--jqt-border-color);
+  border-radius: 10px;
+  background: var(--jqt-surface-alt-color);
+  text-align: left;
+}
+
+.search-syntax-title {
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jqt-text-muted);
+}
+
+.search-syntax-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin: 0;
+
+  dt { margin: 0; }
+  dd { margin: 0; font-size: 12px; line-height: 1.4; color: var(--jqt-text-secondary); }
+
+  code {
+    padding: 1px 6px;
+    border: 1px solid var(--jqt-border-color);
+    border-radius: 4px;
+    background: var(--jqt-surface-color);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+    color: var(--jqt-text-color);
+    white-space: nowrap;
+  }
 }
 
 // Surbrillance des termes trouvés (CSS Custom Highlight API, voir table.search.ts) : un simple fond ambré translucide.

@@ -26,6 +26,10 @@ export interface JqtI18n {
   searchClear: string;
   /** Infobulle signalant les colonnes lazy non chargées, donc absentes de la recherche. */
   searchLazyHint: (columns: string[]) => string;
+  /** Titre du bloc d'aide à la syntaxe, affiché sous le message « aucun résultat ». */
+  searchSyntaxTitle: string;
+  /** Règles de syntaxe affichées sous le message « aucun résultat » : exemple (code) et explication. */
+  searchSyntaxRules: { code: string; text: string }[];
   /** Titre du bouton pour déplier le panneau de filtres. */
   expandFilterTitle: string;
   /** Titre du bouton pour replier le panneau de filtres. */
@@ -105,12 +109,26 @@ export interface JqtI18n {
 }
 
 /** Valeurs par défaut (français). Toutes les propriétés sont garanties non nulles. */
+const SEARCH_SYNTAX_TITLE = 'Recherche avancée';
+const SEARCH_SYNTAX_RULES: { code: string; text: string }[] = [
+  { code: 'mot1 mot2', text: 'tous doivent être présents' },
+  { code: '"expression exacte"', text: 'la phrase complète' },
+  { code: '--mot', text: 'exclut les lignes qui contiennent mot' },
+  { code: 'colonne:valeur', text: 'limite à une colonne, clé ou libellé, espaces permis (ex. temps de réponse:40ms)' },
+  { code: 'colonne:"valeur avec espaces"', text: 'valeur entre guillemets' },
+];
+
 export const JQT_I18N_DEFAULTS: JqtI18n = {
   searchPlaceholder: 'Rechercher...',
-  searchSyntaxHint: 'Plusieurs mots : tous doivent être présents. "expression exacte" · -exclure · colonne:valeur',
+  searchSyntaxHint: [
+    `${SEARCH_SYNTAX_TITLE} :`,
+    ...SEARCH_SYNTAX_RULES.map(rule => `• ${rule.code} : ${rule.text}`),
+  ].join('\n'),
   searchNoResults: (query) => `Aucun résultat pour « ${query} »`,
   searchClear: 'Effacer la recherche',
   searchLazyHint: (columns) => `Colonne(s) non chargée(s), ignorée(s) par la recherche : ${columns.join(', ')}`,
+  searchSyntaxTitle: SEARCH_SYNTAX_TITLE,
+  searchSyntaxRules: SEARCH_SYNTAX_RULES,
   expandFilterTitle: 'Déplier le filtre',
   collapseFilterTitle: 'Replier le filtre',
   viewMenuFields: 'Champs',

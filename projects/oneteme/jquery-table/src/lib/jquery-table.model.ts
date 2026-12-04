@@ -30,7 +30,7 @@ export interface TableColumnBase<T = any> {
   sortable?: boolean;
   removable?: boolean;
   width?: string;
-  /** Largeur minimale en px, appliquée seulement si la colonne n'a ni `width` ni redimensionnement. Aucune valeur par défaut. */
+  /** Largeur minimale en px, plancher effectif de la colonne (y compris pour une `width` en %). Aucune valeur par défaut. */
   minWidth?: number;
   /** Rend la colonne disponible dans Group by ; `true` par défaut si `header` est défini. */
   groupable?: boolean;
@@ -250,7 +250,7 @@ export interface TableProvider<T = any> {
   pinning?: TablePinningConfig;
   /**
    * Largeur minimale en px appliquée à toutes les colonnes qui n'ont ni `minWidth` ni `width` explicite.
-   * Le `minWidth` d'une colonne reste prioritaire. Aucune valeur par défaut : sans cette option, les colonnes peuvent être réduites à 0 px.
+   * Le `minWidth` d'une colonne reste prioritaire. Aucune valeur par défaut : sans cette option, ces colonnes peuvent être réduites à 0 px.
    */
   columnMinWidth?: number;
 }
