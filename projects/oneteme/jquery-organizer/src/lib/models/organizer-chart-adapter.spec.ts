@@ -210,6 +210,20 @@ describe('organizer-chart-adapter', () => {
       expect(chartConfigToState(chart).selectedGroupBy).toBe('status');
     });
 
+    it('une pile implicite reste appliquée sans être proposée dans X ni dans « Grouper par »', () => {
+      const chart = makeChart();
+      const count = getIndicatorItems(chart)[0];
+      getStackItems(count).push(item('tranche', 'Tranche', { selected: true, implicit: true }));
+
+      const organizer = chartConfigToOrganizer(chart);
+      expect(organizer.xFields?.map(f => f.id)).not.toContain('tranche');
+      expect(organizer.groups?.map(f => f.id)).not.toContain('tranche');
+      expect(chartConfigToState(chart).selectedGroupBy).toBeUndefined();
+
+      applyOrganizerEventToChart(event('xSelected', { selectedX: 'app', selectedY: 'count' }), chart);
+      expect(selected(getStackItems(count))).toEqual(['tranche']);
+    });
+
     it('un empilement choisi comme X devient un groupe synthétique sélectionné', () => {
       const chart = makeChart();
       applyOrganizerEventToChart(event('xSelected', { selectedX: 'status', selectedY: 'count' }), chart);

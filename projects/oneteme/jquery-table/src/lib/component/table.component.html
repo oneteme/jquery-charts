@@ -252,23 +252,25 @@
       </div><!-- /table-body-scroll -->
       <div class="table-body-overlay" *ngIf="effectiveIsLoading || isEmpty">
         <div class="table-body-overlay-content" *ngIf="!effectiveIsLoading && isNoSearchResult; else defaultOverlay">
-          <div class="search-empty-head">
-            <mat-icon class="search-empty-icon" aria-hidden="true">search_off</mat-icon>
-            <span class="table-body-overlay-text table-body-overlay-title">{{ i18n.searchNoResults(searchQuery.trim()) }}</span>
-          </div>
-          <button type="button" class="table-body-overlay-action" (click)="clearSearch()">{{ i18n.searchClear }}</button>
-          <div class="table-body-overlay-note" *ngIf="searchPendingLazyColumns.length">
-            <mat-icon aria-hidden="true">info</mat-icon>
-            <span>{{ i18n.searchLazyHint(searchPendingLazyColumns) }}</span>
-          </div>
-          <div class="search-syntax-card">
-            <div class="search-syntax-title">{{ i18n.searchSyntaxTitle }}</div>
-            <dl class="search-syntax-list">
-              <ng-container *ngFor="let rule of i18n.searchSyntaxRules">
-                <dt><code>{{ rule.code }}</code></dt>
-                <dd>{{ rule.text }}</dd>
-              </ng-container>
-            </dl>
+          <div class="table-body-overlay-inner">
+            <div class="search-empty-head">
+              <mat-icon class="search-empty-icon" aria-hidden="true">search_off</mat-icon>
+              <span class="table-body-overlay-text table-body-overlay-title">{{ i18n.searchNoResults(searchQuery.trim()) }}</span>
+            </div>
+            <button type="button" class="table-body-overlay-action" (click)="clearSearch()">{{ i18n.searchClear }}</button>
+            <div class="table-body-overlay-note" *ngIf="searchPendingLazyColumns.length">
+              <mat-icon aria-hidden="true">info</mat-icon>
+              <span>{{ i18n.searchLazyHint(searchPendingLazyColumns) }}</span>
+            </div>
+            <div class="search-syntax-card">
+              <div class="search-syntax-title">{{ i18n.searchSyntaxTitle }}</div>
+              <dl class="search-syntax-list">
+                <ng-container *ngFor="let rule of i18n.searchSyntaxRules">
+                  <dt><code>{{ rule.code }}</code></dt>
+                  <dd>{{ rule.text }}</dd>
+                </ng-container>
+              </dl>
+            </div>
           </div>
         </div>
         <ng-template #defaultOverlay>

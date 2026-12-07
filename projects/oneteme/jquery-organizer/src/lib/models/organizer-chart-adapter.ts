@@ -23,6 +23,8 @@ export interface OrganizerChartItem {
     buildColor?: (value?: string) => string;
   };
   group?: string;
+  /** Pile portée par l'indicateur seul : appliquée aux séries, absente de l'axe X et de « Grouper par ». */
+  implicit?: boolean;
   /**
    * Sous-menu de « Grouper par » / « Filtrer par ». `itemLabel` remplace le libellé de l'entrée dans ces menus
    * sans modifier celui de l'axe X (ex. empilement « Statut » affiché « Valeur » sous le sous-menu « Statut »).
@@ -101,7 +103,9 @@ export function chartConfigToOrganizer(
   );
 
   const stackItems = getStackItems(activeIndicator).filter((s: OrganizerChartItem) => !_isSynthetic(s));
-  const stackFields = stackItems.map((s: OrganizerChartItem) => ({ id: s.key, label: s.menu.label || s.key, ...iconFields(s.menu) }));
+  const stackFields = stackItems
+    .filter((s: OrganizerChartItem) => !s.implicit)
+    .map((s: OrganizerChartItem) => ({ id: s.key, label: s.menu.label || s.key, ...iconFields(s.menu) }));
 
   const seenKeys = new Set<string>();
   const mergedGroupFields = [...baseXFields, ...stackFields].filter(f => {
@@ -367,7 +371,7 @@ function _applyGroupBySelection(
   const activeIndicator = getIndicatorItems(chartConfig).find(i => i.selected);
   const stackItems: OrganizerChartItem[] = getStackItems(activeIndicator);
   if (effectiveGroupBy === undefined) {
-    stackItems.forEach(s => { s.selected = false; });
+    stackItems.forEach(s => { s.selected = !!s.implicit; });
     return;
   }
   const isStackItem = stackItems.some(s => s.key === effectiveGroupBy);
