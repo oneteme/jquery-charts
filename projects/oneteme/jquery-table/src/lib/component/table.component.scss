@@ -247,11 +247,27 @@
 }
 
 // Aucun résultat de recherche : message, action discrète pour effacer, et note éventuelle sur les colonnes lazy.
+// Le conteneur occupe toute la zone du corps (scrollbar à droite du tableau) ; son contenu est centré par margin auto,
+// ce qui ne le coupe pas en haut quand il déborde, et le padding garde de l'air au moment du défilement.
 .table-body-overlay-content {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 24px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--jqt-border-color) transparent;
+  pointer-events: auto;
+}
+
+.table-body-overlay-inner {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  margin: auto;
   max-width: 90%;
   text-align: center;
 }
