@@ -3,15 +3,20 @@
  * et repérage des occurrences pour la surbrillance. Aucune dépendance au composant.
  */
 
-/** Un critère de la requête : `mot`, `"expression exacte"`, `--exclu`, `colonne:valeur`. */
+/** Un critère de la requête : `mot`, `"expression exacte"`, `--exclu`, `colonne:valeur`, `colonne:""`, `N/A`. */
 export interface SearchTerm {
-  /** Texte recherché, déjà normalisé par `foldText`. */
+  /** Texte recherché, déjà normalisé par `foldText`. Vide pour un critère « valeur vide ». */
   text: string;
   /** `--mot` : la ligne ne doit PAS le contenir. */
   exclude: boolean;
   /** `colonne:valeur` : limite le critère à cette colonne (clé). `null` = toutes les colonnes cherchées. */
   columnKey: string | null;
+  /** `colonne:""` ou mot d'une cellule vide (`N/A`, `null`, `vide`) : cherche les cellules sans valeur. */
+  empty?: true;
 }
+
+/** Valeur normalisée d'une cellule pour la recherche ; `null` = valeur inconnue (colonne lazy non chargée), ni vide ni non vide. */
+export type SearchValue = string | null;
 
 const COMBINING_MARKS = /\p{M}/gu;
 const ASCII_ONLY = /^[\x00-\x7F]*$/;
@@ -49,12 +54,20 @@ export function buildColumnLookup(columns: Iterable<{ key: string; header?: stri
  * isolé fait partie du texte. Un préfixe `nom:` n'est un filtre de colonne que si `nom` désigne une colonne connue, libellé
  * avec espaces compris (`temps de réponse:40ms`) : `17:54` ou `points:500` restent de simples textes.
  * Un `colonne:` encore sans valeur (saisie en cours) est ignoré.
+ * Une cellule vide se cherche avec `colonne:""` (colonne ciblée) ou avec l'un des `emptyWords` (`N/A`, `null`, `vide`...) en mot
+ * seul ou après `colonne:` ; entre guillemets, un `emptyWord` reste un texte ordinaire.
  */
-export function parseSearchQuery(query: string, columnLookup: ReadonlyMap<string, string>): SearchTerm[] {
+export function parseSearchQuery(
+  query: string,
+  columnLookup: ReadonlyMap<string, string>,
+  emptyWords: readonly string[] = [],
+): SearchTerm[] {
   const terms: SearchTerm[] = [];
-  const add = (value: string, exclude: boolean, columnKey: string | null) => {
+  const empties = new Set(emptyWords.map(word => foldText(word).trim()).filter(Boolean));
+  const add = (value: string, exclude: boolean, columnKey: string | null, quoted = false) => {
     const text = foldText(value);
-    if (text.trim()) terms.push({ text, exclude, columnKey });
+    if (!quoted && empties.has(text)) terms.push({ text: '', exclude, columnKey, empty: true });
+    else if (text.trim()) terms.push({ text, exclude, columnKey });
   };
   let pos = 0;
   while (pos < query.length) {
@@ -69,7 +82,7 @@ export function parseSearchQuery(query: string, columnLookup: ReadonlyMap<string
     if (query[pos] === '"') {
       // Une phrase non fermée court jusqu'à la fin de la saisie.
       const close = query.indexOf('"', pos + 1);
-      add(close === -1 ? query.slice(pos + 1) : query.slice(pos + 1, close), exclude, null);
+      add(close === -1 ? query.slice(pos + 1) : query.slice(pos + 1, close), exclude, null, true);
       pos = close === -1 ? query.length : close + 1;
       continue;
     }
@@ -79,15 +92,19 @@ export function parseSearchQuery(query: string, columnLookup: ReadonlyMap<string
       const valueStart = column.colon + 1;
       let valueEnd: number;
       let value: string;
+      let quoted = false;
       if (query[valueStart] === '"') {
         const close = query.indexOf('"', valueStart + 1);
         value = query.slice(valueStart + 1, close === -1 ? query.length : close);
         valueEnd = close === -1 ? query.length : close + 1;
+        quoted = true;
+        // `colonne:""` fermé : cellules vides. Non fermé (`colonne:"`), la saisie est en cours : ignorée.
+        if (close !== -1 && value === '') terms.push({ text: '', exclude, columnKey: column.columnKey, empty: true });
       } else {
         valueEnd = wordEnd(query, valueStart);
         value = query.slice(valueStart, valueEnd);
       }
-      add(value, exclude, column.columnKey);
+      add(value, exclude, column.columnKey, quoted);
       pos = valueEnd;
       continue;
     }
@@ -119,20 +136,23 @@ function wordEnd(query: string, from: number): number {
 /**
  * Évalue les critères sur une ligne. `allValues` (toutes les colonnes cherchées) n'est appelé que si un critère
  * global existe, `columnValue` que pour les critères ciblés ; les valeurs sont déjà normalisées par `foldText`.
+ * Une valeur `null` (colonne lazy non chargée) n'est ni vide ni ne contient de texte : elle ne satisfait aucun critère.
  */
 export function matchesSearch(
   terms: readonly SearchTerm[],
-  allValues: () => readonly string[],
-  columnValue: (columnKey: string) => string,
+  allValues: () => readonly SearchValue[],
+  columnValue: (columnKey: string) => SearchValue,
 ): boolean {
-  let all: readonly string[] | null = null;
+  let all: readonly SearchValue[] | null = null;
+  const test = (value: SearchValue, term: SearchTerm): boolean =>
+    value !== null && (term.empty ? value.trim() === '' : value.includes(term.text));
   for (const term of terms) {
     let found: boolean;
     if (term.columnKey !== null) {
-      found = columnValue(term.columnKey).includes(term.text);
+      found = test(columnValue(term.columnKey), term);
     } else {
       all ??= allValues();
-      found = all.some(value => value.includes(term.text));
+      found = all.some(value => test(value, term));
     }
     if (found === term.exclude) return false;
   }

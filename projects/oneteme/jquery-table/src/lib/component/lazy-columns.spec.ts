@@ -6,6 +6,8 @@ import { Subject } from 'rxjs';
 import { TableComponent } from './table.component';
 import { JqtCellDefDirective } from '../directive/jqt-cell-def.directive';
 import { TableColumnProvider, TableProvider } from '../jquery-table.model';
+import { getInitialLazyColumns } from '../lazy-columns';
+import { hashColumnKeys } from './table.utils';
 
 interface Row { id: number; name: string; team?: string; details?: string }
 
@@ -675,6 +677,122 @@ describe('TableComponent — colonnes lazy (requête relancée par l\'applicatio
       await t.settle();
 
       expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('colonnes lazy déjà présentes dans le premier data (initialLazyColumns)', () => {
+    const TABLE_ID = 'lazy-initial-spec';
+    const savePrefs = (saved: Record<string, unknown>) =>
+      localStorage.setItem('jqt_prefs_' + TABLE_ID, JSON.stringify({ columnOrder: ['name'], ...saved }));
+    const prefs = { enabled: true, tableId: TABLE_ID };
+    const detailsRows = () => withValues('details', { 1: 'd1', 2: 'd2', 3: 'd3' });
+
+    beforeEach(() => localStorage.removeItem('jqt_prefs_' + TABLE_ID));
+    afterEach(() => localStorage.removeItem('jqt_prefs_' + TABLE_ID));
+
+    it('sans l\'option, la colonne lazy restaurée par les préférences est demandée après le premier data', async () => {
+      savePrefs({ columnOrder: ['name', 'details'] });
+      const t = setup({ data: detailsRows(), config: { preferences: prefs } });
+      await t.settle();
+
+      expect(t.host.requested).toEqual([['details']]);
+    });
+
+    it('avec l\'option, aucune requête ne part au rechargement et les valeurs du premier data sont affichées', async () => {
+      savePrefs({ columnOrder: ['name', 'details'] });
+      const t = setup({ data: detailsRows(), config: { preferences: prefs, initialLazyColumns: ['details'] } });
+      await t.settle();
+
+      expect(t.host.requested).toEqual([]);
+      expect(t.cells('details')).toEqual(['d1', 'd2', 'd3']);
+      expect(t.count('.lazy-skeleton')).toBe(0);
+    });
+
+    it('n\'appelle pas le chargeur pour une colonne déjà fournie, mais l\'appelle pour les suivantes avec le cumul', async () => {
+      savePrefs({ columnOrder: ['name', 'details'] });
+      const calls: string[][] = [];
+      const lazyLoader = (columns: string[]) => { calls.push([...columns]); return new Subject<Row[]>(); };
+      const t = setup({ data: detailsRows(), config: { preferences: prefs, initialLazyColumns: ['details'], lazyLoader } });
+      await t.settle();
+      expect(calls).toEqual([]);
+
+      t.activate('team');
+      await t.settle();
+      expect(calls).toEqual([['details', 'team']]);
+    });
+
+    it('demande normalement une colonne utilisée mais non déclarée dans l\'option', async () => {
+      savePrefs({ columnOrder: ['name', 'details', 'team'] });
+      const t = setup({ data: detailsRows(), config: { preferences: prefs, initialLazyColumns: ['details'] } });
+      await t.settle();
+
+      expect(t.host.requested).toEqual([['details', 'team']]);
+    });
+
+    describe('getInitialLazyColumns', () => {
+      const lazyConfig = (extra: Partial<TableProvider<Row>> = {}): TableProvider<Row> => ({
+        columns: [
+          { key: 'name', header: 'Nom' },
+          { key: 'details', header: 'Détails', lazy: true },
+          { key: 'team', header: 'Équipe', lazy: true },
+        ],
+        preferences: prefs,
+        ...extra,
+      });
+      const requestedByTable = async (saved: Record<string, unknown> | null, extra: Partial<TableProvider<Row>> = {}) => {
+        if (saved) savePrefs(saved);
+        const t = setup({ config: { ...lazyConfig(extra) } });
+        await t.settle();
+        return [...t.table()['_lazyColumnStatus'].keys()];
+      };
+
+      it('retourne [] sans préférences ni colonne lazy utilisée', () => {
+        expect(getInitialLazyColumns(lazyConfig())).toEqual([]);
+        expect(getInitialLazyColumns(null)).toEqual([]);
+      });
+
+      it('ignore les préférences quand elles sont désactivées', () => {
+        savePrefs({ columnOrder: ['name', 'details'] });
+        expect(getInitialLazyColumns(lazyConfig({ preferences: { enabled: false } }))).toEqual([]);
+      });
+
+      it('retrouve les colonnes affichées, regroupées et filtrées, dans l\'ordre demandé par la table', async () => {
+        const saved = { columnOrder: ['name', 'details'], groupBy: 'team' };
+        savePrefs(saved);
+        expect(getInitialLazyColumns(lazyConfig())).toEqual(['details', 'team']);
+        localStorage.removeItem('jqt_prefs_' + TABLE_ID);
+        expect(await requestedByTable(saved)).toEqual(['details', 'team']);
+      });
+
+      it('retrouve une colonne lazy filtrée via un Slice by dynamique', async () => {
+        const saved = { dynamicSliceKeys: ['team'], sliceFilters: { 'column:team': ['A'] } };
+        savePrefs(saved);
+        expect(getInitialLazyColumns(lazyConfig())).toEqual(['team']);
+        localStorage.removeItem('jqt_prefs_' + TABLE_ID);
+        expect(await requestedByTable(saved)).toEqual(['team']);
+      });
+
+      it('retrouve le Group by par défaut de la config quand les préférences n\'en définissent pas', () => {
+        expect(getInitialLazyColumns(lazyConfig({ defaultGroupBy: 'team' }))).toEqual(['team']);
+        savePrefs({ groupBy: null });
+        expect(getInitialLazyColumns(lazyConfig({ defaultGroupBy: 'team' }))).toEqual([]);
+      });
+
+      it('compte les slices statiques visibles sur une colonne lazy, pas les slices cachées', () => {
+        const slices = [{ columnKey: 'team', label: 'Équipe' }, { columnKey: 'details', label: 'Détails', hidden: true }] as any;
+        expect(getInitialLazyColumns(lazyConfig({ slices }))).toEqual(['team']);
+      });
+
+      it('utilise le tableId déduit des colonnes quand la config n\'en fixe pas', () => {
+        const config = lazyConfig({ preferences: undefined });
+        const id = hashColumnKeys(config.columns.map(c => c.key));
+        localStorage.setItem('jqt_prefs_' + id, JSON.stringify({ columnOrder: ['name', 'details'] }));
+        try {
+          expect(getInitialLazyColumns(config)).toEqual(['details']);
+        } finally {
+          localStorage.removeItem('jqt_prefs_' + id);
+        }
+      });
     });
   });
 

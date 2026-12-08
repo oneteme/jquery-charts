@@ -193,6 +193,8 @@ export interface SavedTableConfig {
   pinnedColumns?: string[];
   /** Première colonne épinglée, conservée pour la compatibilité avec les préférences enregistrées avant l'épinglage multiple. `null` = aucune. */
   pinnedColumn?: string | null;
+  /** Position d'origine (parmi les colonnes non épinglées) de chaque colonne épinglée, pour qu'elle la retrouve au désépinglage après rechargement. */
+  pinnedOriginalIndexes?: Record<string, number>;
   /** Panneau slice replié ou non. */
   slicePanelCollapsed?: boolean;
   /** Clés des slices statiques cachées par l'utilisateur (via toggle dans le menu View). */
@@ -244,6 +246,12 @@ export interface TableProvider<T = any> {
    * demandées (réémises via `lazyColumnsRequested`). Sans chargeur, la table émet seulement `lazyColumnsRequested`.
    */
   lazyLoader?: TableLazyLoader<T>;
+  /**
+   * Colonnes `lazy` déjà présentes dans le premier `data` (cf. `getInitialLazyColumns`) : la table les considère chargées
+   * et ne relance aucune requête pour elles au premier rendu (rechargement de page avec préférences enregistrées).
+   * Sans cette option, une colonne lazy restaurée par les préférences est demandée juste après le premier `data`.
+   */
+  initialLazyColumns?: string[];
   /** Configuration de la fonctionnalité Préférences (édition + persistance localStorage). */
   preferences?: TablePreferencesConfig;
   /** Configuration de l'épinglage d'une colonne à gauche. Activé par défaut. */

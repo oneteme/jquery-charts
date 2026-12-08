@@ -18,6 +18,17 @@ export function getFrenchPaginatorIntl(): MatPaginatorIntl {
   return intl;
 }
 
+/** Hash court et stable des clés de colonnes : `tableId` par défaut des préférences. */
+export function hashColumnKeys(keys: string[]): string {
+  const str = keys.join('|');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
 /**
  * Convertit une valeur brute en chaîne affichable.
  * - null/undefined → ''
