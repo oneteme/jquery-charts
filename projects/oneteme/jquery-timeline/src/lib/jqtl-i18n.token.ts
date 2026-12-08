@@ -19,11 +19,15 @@ export interface JqtlI18n {
   searchClear: string;
   /** Libellé accessible du compteur de résultats de la recherche. */
   searchCount: string;
-  /** Libellé accessible du groupe de chips de la légende. */
-  legendLabel: string;
+  /** Libellé accessible du panneau de filtres. */
+  filtersLabel: string;
+  /** Titre du filtre « Type » (défini par `legend`). */
+  filterType: string;
+  /** Libellé de la lane des items sans groupe, quand un regroupement est actif. */
+  groupUnknown: string;
   /** Message quand aucune donnée n'est fournie. */
   emptyState: string;
-  /** Message quand la recherche ou la légende ne laisse aucun item. */
+  /** Message quand la recherche ou les filtres ne laissent aucun item. */
   noResults: string;
   /** Message après l'enregistrement des préférences. */
   preferencesSaved: string;
@@ -42,7 +46,9 @@ export const JQTL_I18N_DEFAULTS: JqtlI18n = {
   searchPlaceholder: 'Rechercher...',
   searchClear: 'Effacer la recherche',
   searchCount: 'Résultats',
-  legendLabel: 'Types',
+  filtersLabel: 'Filtres',
+  filterType: 'Type',
+  groupUnknown: 'Non renseigné',
   emptyState: 'Aucune donnée',
   noResults: 'Aucun résultat',
   preferencesSaved: 'Vue enregistrée.',

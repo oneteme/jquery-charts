@@ -1,4 +1,20 @@
-import { buildGroupsFromItems, buildTimelineGroups } from './timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, UNGROUPED_ID } from './timeline-groups';
+
+describe('applyGroupBy', () => {
+  const provider: any = { id: () => 1, start: () => 0, group: () => 'ignored' };
+
+  it('place les items sans groupe dans la lane « ? »', () => {
+    const grouped = applyGroupBy(provider, { group: row => (row as any).owner });
+    expect(grouped.group!({ owner: 'Bob' }, 0)).toBe('Bob');
+    expect(grouped.group!({ owner: null }, 0)).toBe(UNGROUPED_ID);
+    expect(grouped.group!({ owner: '' }, 0)).toBe('');
+  });
+
+  it('laisse les items de fond sans groupe', () => {
+    const grouped = applyGroupBy({ ...provider, type: () => 'background' }, { group: () => undefined });
+    expect(grouped.group!({}, 0)).toBeUndefined();
+  });
+});
 
 describe('buildGroupsFromItems', () => {
   const items: any[] = [
@@ -8,6 +24,13 @@ describe('buildGroupsFromItems', () => {
     { id: 4, start: 0, content: 'd' },
   ];
   const rows = new Map<number, { owner: string }>([[1, { owner: 'Bob' }], [2, { owner: 'Alice' }], [3, { owner: 'Bob' }], [4, { owner: '-' }]]);
+
+  it('place la lane des items sans groupe en dernier avec le libellé de repli', () => {
+    const withFallback = [...items, { id: 5, start: 0, content: 'e', group: UNGROUPED_ID }];
+    const groups = buildGroupsFromItems(withFallback, rows, {}, 'Non renseigné');
+    expect(groups.map(g => g.content)).toEqual(['a', 'b', 'Non renseigné']);
+    expect(groups[2].id).toBe(UNGROUPED_ID);
+  });
 
   it('crée une lane par valeur distincte, triée par libellé, sans lane pour les items sans groupe', () => {
     expect(buildGroupsFromItems(items, rows, {})).toEqual([{ id: 'a', content: 'a' }, { id: 'b', content: 'b' }]);

@@ -54,15 +54,13 @@ export class TimelineDemoComponent {
     inProgress: { enabled: true },
     search: { enabled: true, searchFields: ['label', 'lane', 'status'] },
     legend: {
-      enabled: true,
-      showCounts: true,
       type: field('kind'),
       entries: [
-        { key: 'build', label: 'Build', color: '#3b82f6' },
-        { key: 'test', label: 'Tests', color: '#10b981' },
-        { key: 'deploy', label: 'Déploiement', color: '#f59e0b' },
-        { key: 'alert', label: 'Alerte', color: '#ef4444' },
-        { key: 'job', label: 'Jobs', color: '#8b5cf6' },
+        { key: 'build', label: 'Build' },
+        { key: 'test', label: 'Tests' },
+        { key: 'deploy', label: 'Déploiement' },
+        { key: 'alert', label: 'Alerte' },
+        { key: 'job', label: 'Jobs' },
       ],
     },
     organizer: {
@@ -70,7 +68,15 @@ export class TimelineDemoComponent {
       defaultGroupBy: undefined,
       groupBy: [
         { key: 'kind', label: 'Type', group: field('kind'), groupLabel: v => KIND_LABELS[String(v)] ?? String(v) },
-        { key: 'status', label: 'Statut', group: (t: Task) => (t.status ? String(t.status) : 'OK') },
+        { key: 'status', label: 'Statut', group: (t: Task) => (t.status ? String(t.status) : undefined), groupLabel: v => String(v), fallbackLabel: 'OK' },
+      ],
+      fields: [
+        { key: 'lane', label: 'Lane', value: (t: Task) => t.lane, target: 'tooltip' },
+        { key: 'status', label: 'Statut', value: (t: Task) => t.status, target: 'both', visible: false },
+      ],
+      filters: [
+        { key: 'lane', label: 'Lane', value: (t: Task) => t.lane },
+        { key: 'status', label: 'Statut', value: (t: Task) => t.status, formatLabel: v => (v === '404' ? '404 · client' : v === '500' ? '500 · serveur' : v) },
       ],
     },
     export: { enabled: true, filename: 'timeline-demo.csv' },
