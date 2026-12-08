@@ -86,32 +86,68 @@ export interface TimelineSearchConfig<T = any> {
   hideEmptyGroups?: boolean;
 }
 
-/** Type d'item affiché comme chip dans la légende. */
+/** Type d'item : libellé et ordre dans le filtre « Type ». */
 export interface TimelineLegendEntry {
   /** Valeur retournée par `legend.type` pour les lignes concernées. */
   key: string;
-  /** Libellé de la chip. Par défaut : `key`. */
+  /** Libellé de la valeur dans le panneau de filtres. Par défaut : `key`. */
   label?: string;
-  /** Couleur CSS du point de la chip (ex. `#3b82f6`). Par défaut : couleur neutre du thème. */
-  color?: string;
 }
 
-/** Légende : une chip par type d'item, cliquable pour masquer / afficher les items du type. */
+/**
+ * Types d'items : alimente le filtre « Type » du panneau « Filtrer par ».
+ * Les lignes sans type ne sont jamais filtrées (ex. `session-stage` ou `log` d'inspect-app).
+ */
 export interface TimelineLegendConfig<T = any> {
-  /** Affiche les chips. Le filtrage par type reste disponible (Organizer, `initialHidden`) même sans chips. */
-  enabled?: boolean;
-  /** Type de chaque ligne. Une ligne sans type n'est jamais filtrée. */
+  /** Type de chaque ligne. */
   type: DataProvider<string | undefined>;
-  /** Types connus (libellé, couleur, ordre). Par défaut : types distincts trouvés dans les données. */
+  /** Clé du filtre (clé des préférences, de `initialFilters` et de `filtersChange`). Par défaut : `'type'`. */
+  key?: string;
+  /** Titre du filtre. Par défaut : texte `filterType` de `JQTL_I18N` (« Type »). */
+  label?: string;
+  icon?: string;
+  /** Types connus (libellé et ordre d'affichage). Les autres types trouvés dans les données suivent, par ordre alphabétique. */
   entries?: TimelineLegendEntry[];
-  /** Masque les chips des types sans aucune ligne. Par défaut : `true`. */
-  hideEmpty?: boolean;
-  /** Affiche le nombre de lignes de chaque type. Par défaut : `false`. */
-  showCounts?: boolean;
-  /** Types masqués au chargement. */
-  initialHidden?: string[];
-  /** Quand des types sont masqués, masque aussi les groupes sans item restant. Par défaut : `true`. */
-  hideEmptyGroups?: boolean;
+}
+
+/** Valeur d'un filtre : les lignes dont la valeur est vide (`null`, `undefined`, `''`) forment la catégorie « Vide ». */
+export type TimelineFilterValue = string | number | boolean | null | undefined;
+
+/** Filtre proposé dans le panneau « Filtrer par » : une section par filtre, une valeur distincte par choix. */
+export interface TimelineFilterDef<T = any> {
+  /** Identifiant stable : clé dans les préférences, `initialFilters` et `filtersChange`. */
+  key: string;
+  label: string;
+  icon?: string;
+  /** Valeur filtrée de chaque ligne (le second argument n'est pas significatif : valeur calculée depuis la ligne seule). */
+  value: DataProvider<TimelineFilterValue>;
+  /** Libellé affiché pour une valeur ; la valeur brute reste utilisée pour filtrer. */
+  formatLabel?: (raw: string) => string;
+  /** Ordre d'affichage des valeurs brutes. Par défaut : ordre alphabétique. */
+  compareKeys?: (a: string, b: string) => number;
+  /** Une seule valeur sélectionnable à la fois. Par défaut : `false`. */
+  singleSelect?: boolean;
+  /** Les lignes sans valeur ne sont jamais filtrées et n'ont pas de catégorie « Vide ». Par défaut : `false`. */
+  keepEmpty?: boolean;
+  /** Filtre non affiché au chargement ; il reste activable depuis le menu « Filtrer par ». */
+  hidden?: boolean;
+}
+
+/** Information ajoutée au libellé et / ou au tooltip des items (menu « Champs »). */
+export interface TimelineFieldDef<T = any> {
+  /** Identifiant stable (préférences). */
+  key: string;
+  label: string;
+  icon?: string;
+  /** Valeur affichée ; les valeurs vides (`null`, `undefined`, `''`) sont ignorées. */
+  value: DataProvider<unknown>;
+  /** Affiché au chargement. Par défaut : `true`. */
+  visible?: boolean;
+  /**
+   * Où la valeur est ajoutée : `'label'` (après le contenu de l'item, séparée par « · »),
+   * `'tooltip'` (ligne « libellé : valeur ») ou `'both'`. Par défaut : `'both'`.
+   */
+  target?: 'label' | 'tooltip' | 'both';
 }
 
 /** Regroupement dynamique proposé par l'Organizer : remplace le groupe de chaque item et génère les lanes. */
@@ -119,10 +155,20 @@ export interface TimelineGroupByDef<T = any> {
   key: string;
   label: string;
   icon?: string;
-  /** Groupe (lane) de chaque ligne. Une ligne sans groupe reste hors lane. */
+  /** Groupe (lane) de chaque ligne. Une ligne sans groupe est placée dans la lane « non renseigné » (sauf les items `background`, qui couvrent toutes les lanes). */
   group: DataProvider<TimelineId | undefined>;
   /** Libellé de la lane d'une valeur de groupe. Par défaut : la valeur elle-même. */
   groupLabel?: (value: TimelineId, row: T) => string;
+  /** Libellé de la lane des lignes sans groupe. Par défaut : texte `groupUnknown` de `JQTL_I18N`. */
+  fallbackLabel?: string;
+}
+
+/** Panneau « Filtrer par », affiché à gauche de la timeline. */
+export interface TimelineFilterPanelConfig {
+  /** Panneau replié au chargement. Par défaut : `false`. */
+  collapsed?: boolean;
+  /** Affiche le nombre de lignes de chaque valeur. Par défaut : `true`. */
+  showCounts?: boolean;
 }
 
 /** Bouton Organizer optionnel (nécessite `@oneteme/jquery-organizer`), affiché dans la toolbar. */
@@ -132,15 +178,24 @@ export interface TimelineOrganizerConfig<T = any> {
   buttonIcon?: string;
   showButtonIcon?: boolean;
   hideMenuValues?: boolean;
-  /** Regroupements proposés (« Grouper par »). Le menu « Champs » reprend les types de `legend`. */
+  /** Informations affichées dans les items (menu « Champs »). */
+  fields?: TimelineFieldDef<T>[];
+  /** Regroupements proposés (« Grouper par »). */
   groupBy?: TimelineGroupByDef<T>[];
   /** Regroupement actif au chargement. */
   defaultGroupBy?: string;
+  /** Filtres proposés (« Filtrer par »), après le filtre « Type » défini par `legend`. */
+  filters?: TimelineFilterDef<T>[];
+  /** Valeurs sélectionnées au chargement, par clé de filtre. */
+  initialFilters?: Record<string, string[]>;
+  filterPanel?: TimelineFilterPanelConfig;
+  /** Quand un filtre est actif, masque aussi les groupes sans item restant. Par défaut : `true`. */
+  hideEmptyGroups?: boolean;
   /** Action plein écran dans le menu. Par défaut : `true` (si le navigateur le supporte). */
   fullscreen?: boolean;
 }
 
-/** Export CSV des items affichés (après légende et recherche), déclenché depuis le menu de l'Organizer. */
+/** Export CSV des items affichés (après filtres et recherche), déclenché depuis le menu de l'Organizer. */
 export interface TimelineExportConfig<T = any> {
   enabled?: boolean;
   /** Nom du fichier. Par défaut : `'timeline.csv'`. */
@@ -154,7 +209,7 @@ export interface TimelineExportColumn<T = any> {
   value: (row: T) => unknown;
 }
 
-/** Mémorise dans le localStorage les types masqués et le regroupement (menu « Préférences » de l'Organizer). */
+/** Mémorise dans le localStorage les filtres, les champs et le regroupement (menu « Préférences » de l'Organizer). */
 export interface TimelinePreferencesConfig {
   enabled?: boolean;
   /** Identifiant stable de cette timeline (clé localStorage). */
@@ -193,7 +248,7 @@ export interface TimelineProvider<T = any> {
 export interface TimelineLabels {
   /** Message quand aucune donnée n'est fournie. */
   empty?: string;
-  /** Message quand la recherche ou la légende ne laisse aucun item. */
+  /** Message quand la recherche ou les filtres ne laissent aucun item. */
   noResults?: string;
 }
 

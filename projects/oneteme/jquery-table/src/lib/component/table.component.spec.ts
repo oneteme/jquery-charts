@@ -288,6 +288,23 @@ describe('TableComponent', () => {
         expect(t.cells('name')).toEqual(['item-01', 'item-07']);
       });
 
+      it('cherche les cellules vides avec N/A, null, vide ou colonne:""', async () => {
+        const rows = makeRows(4).map((r, i) => i === 1 ? { ...r, team: '' } : i === 2 ? { ...r, team: null as unknown as string } : r);
+        const t = setup({ data: rows });
+        await t.settle();
+        for (const query of ['N/A', 'null', 'vide', 'équipe:""', 'team:n/a']) {
+          t.search(query);
+          await t.settle();
+          expect(t.cells('name')).withContext(query).toEqual(['item-02', 'item-03']);
+        }
+        t.search('--équipe:""');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['item-01', 'item-04']);
+        t.search('"n/a"');
+        await t.settle();
+        expect(t.cells('name')).toEqual([]);
+      });
+
       it('garde le texte tel quel quand le préfixe n\'est pas une colonne, et ignore un colonne: encore vide', async () => {
         const rows = makeRows(3).map((r, i) => i === 0 ? { ...r, name: 'à 17:54' } : r);
         const t = setup({ data: rows });
@@ -1216,6 +1233,50 @@ describe('TableComponent', () => {
       await restored.settle();
       expect(restored.columnKeys()).toEqual(['status', 'team', 'name']);
       expect(restored.count('th.col-pinned')).toBe(2);
+    });
+
+    it('désépingle après rechargement : chaque colonne retrouve sa place d\'origine', async () => {
+      const t = setup({ config: { pinning: { enabled: true } } });
+      await t.settle();
+      t.table().togglePinColumn('status');
+      t.table().togglePinColumn('team');
+      await t.settle();
+      t.table().savePreferences();
+      expect(JSON.parse(localStorage.getItem('jqt_prefs_spec-table')!).pinnedOriginalIndexes).toEqual({ status: 2, team: 1 });
+      t.fixture.destroy();
+
+      const restored = setup({ config: { pinning: { enabled: true } } });
+      await restored.settle();
+      expect(restored.columnKeys()).toEqual(['status', 'team', 'name']);
+      restored.table().togglePinColumn('team');
+      await restored.settle();
+      expect(restored.columnKeys()).toEqual(['status', 'name', 'team']);
+      restored.table().togglePinColumn('status');
+      await restored.settle();
+      expect(restored.table()._pinnedColumnKeys).toEqual([]);
+      expect(restored.columnKeys()).toEqual(['name', 'team', 'status']);
+    });
+
+    it('désépingle une préférence enregistrée sans positions d\'origine selon l\'ordre de la config', async () => {
+      savedPrefs({ columnOrder: ['status', 'name', 'team'], visibleColumns: ['status', 'name', 'team'], pinnedColumns: ['status'] });
+      const t = setup({ config: { pinning: { enabled: true } } });
+      await t.settle();
+      expect(t.columnKeys()).toEqual(['status', 'name', 'team']);
+      t.table().togglePinColumn('status');
+      await t.settle();
+      expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
+    });
+
+    it('ignore les positions d\'origine sauvegardées invalides', async () => {
+      savedPrefs({
+        columnOrder: ['status', 'name', 'team'], visibleColumns: ['status', 'name', 'team'],
+        pinnedColumns: ['status'], pinnedOriginalIndexes: { status: -3, name: 'x' },
+      });
+      const t = setup({ config: { pinning: { enabled: true } } });
+      await t.settle();
+      t.table().togglePinColumn('status');
+      await t.settle();
+      expect(t.columnKeys()).toEqual(['name', 'team', 'status']);
     });
 
     it('restaure une préférence enregistrée avec l\'ancien format (pinnedColumn seul)', async () => {

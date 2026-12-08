@@ -1,24 +1,45 @@
-import { TimelineGroupByDef, TimelineGroupDef, TimelineId } from '../model/jquery-timeline.model';
+import { TimelineGroupByDef, TimelineGroupDef, TimelineId, TimelineItemProvider } from '../model/jquery-timeline.model';
 import type { DataGroup, DataItem } from 'vis-timeline';
+
+/** Identifiant de la lane des items sans groupe, quand un regroupement dynamique est actif. */
+export const UNGROUPED_ID = '?';
+
+/**
+ * Provider dont le groupe est celui du regroupement dynamique. Un item sans groupe est placé dans la lane
+ * `UNGROUPED_ID` (sinon vis-timeline le masquerait), sauf les items `background` qui couvrent toutes les lanes.
+ */
+export function applyGroupBy<T>(provider: TimelineItemProvider<T>, def: Pick<TimelineGroupByDef<T>, 'group'>): TimelineItemProvider<T> {
+  return {
+    ...provider,
+    group: (row, idx) => {
+      const group = def.group(row, idx);
+      if (group != null) return group;
+      return provider.type?.(row, idx) === 'background' ? undefined : UNGROUPED_ID;
+    },
+  };
+}
 
 /**
  * Lanes d'un regroupement dynamique : une par valeur distincte de `item.group`, triées par libellé
  * (ordre naturel), et nommées par `groupLabel` appliqué à la première ligne rencontrée.
+ * La lane des items sans groupe (`UNGROUPED_ID`) est nommée `fallbackLabel` et placée en dernier.
  */
 export function buildGroupsFromItems<T>(
   items: readonly DataItem[],
   rows: ReadonlyMap<TimelineId, T>,
   def: Pick<TimelineGroupByDef<T>, 'groupLabel'>,
+  fallbackLabel: string = UNGROUPED_ID,
 ): TimelineGroupDef[] {
   const seen = new Map<TimelineId, string>();
   for (const item of items) {
     const value = item.group as TimelineId | undefined;
     if (value == null || seen.has(value)) continue;
     const row = rows.get(item.id as TimelineId);
-    seen.set(value, def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value));
+    if (value === UNGROUPED_ID) seen.set(value, fallbackLabel);
+    else seen.set(value, def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value));
   }
   return [...seen.entries()]
-    .sort(([, a], [, b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .sort(([idA, a], [idB, b]) => Number(idA === UNGROUPED_ID) - Number(idB === UNGROUPED_ID) || a.localeCompare(b, undefined, { numeric: true }))
     .map(([id, content]) => ({ id, content }));
 }
 

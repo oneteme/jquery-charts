@@ -14,6 +14,18 @@
 // Le thème embarque le CSS de base de vis-timeline (peerDependency) : il doit le précéder pour le surcharger.
 @use 'vis-timeline/styles/vis-timeline-graph2d';
 
+// Variables partagées lues par le panneau de filtres (slice-panel) sans valeur de repli : enregistrées ici,
+// elles ont une valeur initiale hors jquery-table, tout en restant héritées d'un thème posé plus haut.
+@property --jqt-border-color { syntax: '*'; inherits: true; initial-value: #e5e7eb; }
+@property --jqt-surface-color { syntax: '*'; inherits: true; initial-value: #ffffff; }
+@property --jqt-surface-alt-color { syntax: '*'; inherits: true; initial-value: #f9fafb; }
+@property --jqt-primary-color { syntax: '*'; inherits: true; initial-value: #1d4ed8; }
+@property --jqt-text-color { syntax: '*'; inherits: true; initial-value: #111827; }
+@property --jqt-text-secondary { syntax: '*'; inherits: true; initial-value: #6b7280; }
+@property --jqt-text-muted { syntax: '*'; inherits: true; initial-value: #9ca3af; }
+@property --jqt-title-color { syntax: '*'; inherits: true; initial-value: #1f2937; }
+@property --jqt-row-hover-bg { syntax: '*'; inherits: true; initial-value: #f3f4f6; }
+
 // --jqt-timeline-<nom>, puis variable partagée éventuelle, puis valeur par défaut
 @function tok($name, $default, $shared: null) {
   @if $shared {
@@ -119,53 +131,35 @@ jquery-timeline {
     align-items: center;
     gap: 6px;
   }
-  .jqt-timeline-legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
+
+  // Panneau « Filtrer par » (slice-panel de jquery-organizer) à gauche de la timeline
+  .jqt-timeline-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 12px;
+    min-width: 0;
+
+    &.has-filters {
+      grid-template-columns:
+        minmax(var(--jqt-slice-panel-min-width, 155px), var(--jqt-slice-panel-max-width, 190px))
+        minmax(0, 1fr);
+      min-height: 240px;
+    }
+    &.has-filters.filters-collapsed { grid-template-columns: 40px minmax(0, 1fr); }
   }
-  .jqt-timeline-chip {
-    --jqt-timeline-chip-color: #{tok(chip-color, #6b7280, jqt-text-secondary)};
+  .jqt-timeline-filters {
+    position: relative;
+    min-width: 0;
 
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 11px 3px 8px;
-    border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
-    border-radius: 999px;
-    background: tok(bg, #ffffff, jqt-surface-color);
-    color: tok(text-color, #111827, jqt-text-color);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    cursor: pointer;
-    user-select: none;
-    transition: opacity 0.2s ease, box-shadow 0.15s ease;
-
-    &:hover { box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
-    &:focus-visible { outline: 2px solid tok(primary-color, #3b82f6, jqt-primary-color); outline-offset: 1px; }
-
-    &.inactive {
-      opacity: 0.4;
-      filter: grayscale(70%);
-      box-shadow: none;
+    slice-panel {
+      position: absolute;
+      inset: 0;
     }
   }
-  .jqt-timeline-chip-dot {
-    flex-shrink: 0;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--jqt-timeline-chip-color);
-  }
-  .jqt-timeline-chip-count {
-    margin-left: 2px;
-    font-weight: 500;
-    color: tok(text-secondary-color, #6b7280, jqt-text-secondary);
+  .jqt-timeline-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .vis-timeline {

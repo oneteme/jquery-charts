@@ -1,8 +1,9 @@
 import type { DataProvider } from '@oneteme/jquery-core';
 import type { DataItem } from 'vis-timeline';
 import {
-  TimelineDate, TimelineId, TimelineInProgressConfig, TimelineItemProvider,
+  TimelineDate, TimelineFieldDef, TimelineId, TimelineInProgressConfig, TimelineItemProvider,
 } from '../model/jquery-timeline.model';
+import { decorateContent, decorateTitle } from './timeline-fields';
 
 export interface MappedTimelineItems<T> {
   items: DataItem[];
@@ -16,10 +17,12 @@ export interface MappedTimelineItems<T> {
   hasInProgress: boolean;
 }
 
-export interface TimelineMapOptions {
+export interface TimelineMapOptions<T = any> {
   inProgress?: TimelineInProgressConfig;
   /** Type de légende de chaque ligne. */
   legendType?: DataProvider<string | undefined>;
+  /** Champs affichés dans le libellé et le tooltip des items. */
+  fields?: readonly TimelineFieldDef<T>[];
   /** Instant « maintenant » (injectable pour les tests). */
   now?: number;
 }
@@ -30,7 +33,7 @@ const DEFAULT_IN_PROGRESS_CLASS = 'in-progress';
 export function mapTimelineItems<T>(
   provider: TimelineItemProvider<T>,
   data: readonly T[] | null | undefined,
-  options: TimelineMapOptions = {},
+  options: TimelineMapOptions<T> = {},
 ): MappedTimelineItems<T> {
   const items: DataItem[] = [];
   const rows = new Map<TimelineId, T>();
@@ -38,6 +41,7 @@ export function mapTimelineItems<T>(
   const positions = new Map<TimelineId, number>();
   const duplicateIds = new Set<TimelineId>();
   const inProgress = options.inProgress?.enabled ? options.inProgress : undefined;
+  const fields = options.fields?.length ? options.fields : undefined;
   let hasInProgress = false;
 
   (data ?? []).forEach((row, idx) => {
@@ -52,13 +56,21 @@ export function mapTimelineItems<T>(
       hasInProgress = true;
     }
 
+    let content = provider.content(row, idx);
+    let title = provider.title?.(row, idx);
+    // les items `background` n'affichent ni libellé ni tooltip utile : pas de champs
+    if (fields && type !== 'background') {
+      content = decorateContent(content, fields, row, idx) ?? content;
+      title = decorateTitle(title, fields, row, idx);
+    }
+
     const item: Record<string, unknown> = {
       id,
       start: provider.start(row, idx),
-      content: provider.content(row, idx),
+      content,
     };
     assignDefined(item, 'end', end ?? undefined);
-    assignDefined(item, 'title', provider.title?.(row, idx));
+    assignDefined(item, 'title', title);
     assignDefined(item, 'group', provider.group?.(row, idx));
     assignDefined(item, 'type', type);
     assignDefined(item, 'className', className);

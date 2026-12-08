@@ -2,21 +2,24 @@ import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding,
   HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
-import { NgFor, NgIf } from '@angular/common';
+import { NgIf } from '@angular/common';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
-import { OrganizerButtonEvent, OrganizerConfig, OrganizerState } from '@oneteme/jquery-organizer';
+import { OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelComponent } from '@oneteme/jquery-organizer';
 import { DataSet } from 'vis-data';
 import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
 import {
-  TimelineGroupByDef, TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
+  TimelineFieldDef, TimelineFilterDef, TimelineGroupByDef, TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
-import { buildGroupsFromItems, buildTimelineGroups } from '../../service/timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups } from '../../service/timeline-groups';
 import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
 import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '../../service/timeline-search';
-import { buildLegendChips, filterItemsByLegend, TimelineLegendChip } from '../../service/timeline-legend';
+import {
+  buildFilterPredicate, buildFilterSlices, filterItemsByRows, presetToSelection, resolveFilterDefs, sameSelection,
+  sanitizeSelection, selectionToPreset, TimelineFilterSelection, TimelineFilterSlices,
+} from '../../service/timeline-filters';
 import { TimelineOrganizerButtonComponent } from '../organizer-button/organizer-button.component';
 import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token';
 import { buildTimelineCsv, downloadCsv } from '../../service/timeline-export';
@@ -60,7 +63,7 @@ function sameEntry(a: object, b: object): boolean {
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgIf, NgFor, TimelineOrganizerButtonComponent],
+  imports: [NgIf, TimelineOrganizerButtonComponent, SlicePanelComponent],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -75,8 +78,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   @Output() rangeChange = new EventEmitter<TimelineRangeEvent>();
   /** Requête de recherche appliquée (après debounce). */
   @Output() searchChange = new EventEmitter<string>();
-  /** Types masqués dans la légende (après chaque clic sur une chip). */
-  @Output() legendChange = new EventEmitter<string[]>();
+  /** Valeurs sélectionnées dans le panneau « Filtrer par », par clé de filtre. */
+  @Output() filtersChange = new EventEmitter<TimelineFilterSelection>();
   /** Regroupement actif de l'Organizer (clé, ou `null` s'il est désactivé). */
   @Output() groupByChange = new EventEmitter<string | null>();
   /** Émis une fois l'instance vis-timeline créée : permet d'accéder à l'API native. */
@@ -89,8 +92,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   searchQuery = '';
   /** Nombre d'items correspondant à la recherche. */
   matchedCount = 0;
-  /** Chips de la légende. */
-  legendChips: TimelineLegendChip[] = [];
+  /** Panneau « Filtrer par » : slices, colonnes, données et sélection à appliquer (recalculés à chaque changement de config, de données ou de filtres affichés). */
+  filterSlices: TimelineFilterSlices<T> = { keys: [], columns: [], configs: [] };
+  filterPanelData: T[] = [];
+  presetKeys: string[][] | null = null;
+  filtersCollapsed = false;
   /** Configuration et état du bouton Organizer (recalculés à chaque changement, pas à chaque détection). */
   organizerConfig: OrganizerConfig = {};
   organizerState: OrganizerState = {};
@@ -102,8 +108,17 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private readonly groups = new DataSet<DataGroup>();
   private rows = new Map<TimelineId, T>();
   private types = new Map<TimelineId, string>();
-  private hiddenTypes = new Set<string>();
-  private lastInitialHidden: string | undefined;
+  private filterDefs: TimelineFilterDef<T>[] = [];
+  private filterSignature: string | undefined;
+  private hiddenFilters = new Set<string>();
+  private filterSelection: TimelineFilterSelection = {};
+  private filterPredicate: ((row: T) => boolean) | null = null;
+  /** `true` quand la sélection a été imposée (config, préférences) et doit être transmise au panneau. */
+  private presetPending = false;
+  private lastInitialFilters: string | undefined;
+  private fieldDefs: TimelineFieldDef<T>[] = [];
+  private fieldSignature: string | undefined;
+  private visibleFields = new Set<string>();
   private groupByKey: string | null = null;
   private lastDefaultGroupBy: string | undefined;
   private preferences: TimelinePreferencesManager | null = null;
@@ -111,7 +126,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private hasSavedPreferences = false;
   private statusTimer?: ReturnType<typeof setTimeout>;
   private allItems: DataItem[] = [];
-  /** Items après légende et recherche : base du windowing. */
+  /** Items après filtres et recherche : base du windowing. */
   private searchedItems: DataItem[] = [];
   private appliedQuery = '';
   private lastInitialQuery: string | undefined;
@@ -126,8 +141,6 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private progressTimer?: ReturnType<typeof setInterval>;
   private progressMs?: number;
   private hasInProgress = false;
-  /** `true` quand la légende masque au moins un item. */
-  private typeFilterActive = false;
   private optionPaths = new Set<string>();
   private duplicateSignature = '';
   /** Dernières entrées confiées à chaque DataSet : seules celles qui changent sont renvoyées à vis-data. */
@@ -143,15 +156,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   ) {}
 
   get showSearchBar(): boolean { return this.config?.search?.enabled === true; }
-  get showLegend(): boolean { return this.config?.legend?.enabled === true && this.legendChips.length > 0; }
+  get showFilters(): boolean { return this.filterSlices.configs.length > 0; }
+  get showFilterCounts(): boolean { return this.config?.organizer?.filterPanel?.showCounts !== false; }
   get showExport(): boolean { return this.config?.export?.enabled === true; }
   get showPreferences(): boolean { return this.config?.preferences?.enabled === true && !!this.config.preferences.id; }
   get showOrganizer(): boolean { return this.config?.organizer?.enabled === true || this.showExport || this.showPreferences; }
-  get showToolbar(): boolean { return this.showSearchBar || this.showLegend || this.showOrganizer; }
-  get showLegendCounts(): boolean { return this.config?.legend?.showCounts === true; }
+  get showToolbar(): boolean { return this.showSearchBar || this.showOrganizer; }
   get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
 
-  trackChip(_: number, chip: TimelineLegendChip): string { return chip.key; }
   get searchPlaceholder(): string { return this.config?.search?.placeholder ?? this.i18n.searchPlaceholder; }
 
   /** Message d'état vide ; `null` tant que les données ne sont pas fournies ou si au moins un item est affiché. */
@@ -164,9 +176,12 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   ngAfterViewInit(): void {
     this.applyInitialQuery();
-    this.applyInitialHidden();
+    this.applyInitialFilters();
+    this.applyInitialFields();
     this.applyInitialGroupBy();
     this.syncPreferences();
+    this.filtersCollapsed = this.config?.organizer?.filterPanel?.collapsed === true;
+    this.rebuildFilterPanel();
     this.syncData();
     this.syncGroups();
     this.refreshOrganizer();
@@ -185,13 +200,15 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.zone.runOutsideAngular(() => {
       if (changes['config']) {
         this.applyInitialQuery();
-        this.applyInitialHidden();
+        this.applyInitialFilters();
+        this.applyInitialFields();
         this.applyInitialGroupBy();
         this.syncPreferences();
         this.applyOptions();
         this.syncCustomTimes();
         this.syncProgressTimer();
       }
+      if (changes['config'] || changes['data']) this.rebuildFilterPanel();
       if (changes['data'] && this.config?.fitOnDataChange) this.fitted = false;
       if (changes['config'] || changes['data']) {
         this.syncAll();
@@ -213,6 +230,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Recalcule la timeline depuis `data` et `config` : à appeler après une mutation en place, que OnPush ne détecte pas. */
   refresh(): void {
+    this.rebuildFilterPanel();
     this.refreshAndRender();
   }
 
@@ -233,11 +251,6 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     clearTimeout(this.searchTimer);
     this.searchQuery = '';
     this.applySearch();
-  }
-
-  /** Masque / affiche les items d'un type de la légende. */
-  toggleType(key: string): void {
-    this.setHiddenTypes(key, this.hiddenTypes.has(key));
   }
 
   /** Active ou désactive le regroupement de l'Organizer (`null` : retour aux groupes de la config). */
@@ -275,29 +288,58 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   onOrganizerViewChange(event: OrganizerButtonEvent): void {
     if (event.type === 'fieldToggled') {
       const visible = new Set(event.state.visibleFields ?? []);
-      const hidden = new Set(this.hiddenTypes);
-      for (const chip of this.legendChips) {
-        if (visible.has(chip.key)) hidden.delete(chip.key);
-        else hidden.add(chip.key);
-      }
-      this.applyHiddenTypes(hidden);
+      this.visibleFields = new Set(this.fieldDefs.filter(f => visible.has(f.key)).map(f => f.key));
+      this.refreshAndRender();
     } else if (event.type === 'groupBySelected') {
       const key = event.state.selectedGroupBy ?? null;
       this.setGroupBy(key === this.groupByKey ? null : key);
+    } else if (event.type === 'sliceSelected') {
+      const shown = new Set(event.state.selectedSlices ?? []);
+      this.setHiddenFilters(new Set(this.filterDefs.filter(f => !shown.has(f.key)).map(f => f.key)));
     }
   }
 
-  private setHiddenTypes(key: string, visible: boolean): void {
-    const hidden = new Set(this.hiddenTypes);
-    if (visible) hidden.delete(key);
-    else hidden.add(key);
-    this.applyHiddenTypes(hidden);
+  /** Reçoit la sélection normalisée du panneau (valeurs inexistantes retirées) à chaque changement. */
+  onFilterSelectionChange(active: string[][]): void {
+    const selection = presetToSelection(this.filterSlices.keys, active);
+    if (sameSelection(selection, this.filterSelection)) return;
+    this.filterSelection = selection;
+    this.refreshAndRender();
+    this.filtersChange.emit(this.cloneSelection());
   }
 
-  private applyHiddenTypes(hidden: Set<string>): void {
-    this.hiddenTypes = hidden;
+  onFilterPanelCollapse(collapsed: boolean): void {
+    this.filtersCollapsed = collapsed;
+    this.cdr.markForCheck();
+  }
+
+  /** Affiche ou retire des filtres du panneau ; la sélection d'un filtre retiré est abandonnée. */
+  private setHiddenFilters(hidden: Set<string>): void {
+    this.hiddenFilters = hidden;
+    const selection = sanitizeSelection(this.filterSelection, this.filterDefs, hidden);
+    const changed = !sameSelection(selection, this.filterSelection);
+    this.filterSelection = selection;
+    this.rebuildFilterPanel(false);
     this.refreshAndRender();
-    this.legendChange.emit([...this.hiddenTypes]);
+    if (changed) this.filtersChange.emit(this.cloneSelection());
+  }
+
+  private cloneSelection(): TimelineFilterSelection {
+    return Object.fromEntries(Object.entries(this.filterSelection).map(([key, values]) => [key, [...values]]));
+  }
+
+  /**
+   * Recalcule les slices du panneau. Les données du panneau ne sont renouvelées qu'avec `refreshData`
+   * (il reconstruit ses catégories à chaque nouvelle référence).
+   */
+  private rebuildFilterPanel(refreshData = true): void {
+    if (refreshData) this.filterPanelData = [...(this.data ?? [])];
+    this.filterSlices = buildFilterSlices(this.filterDefs, this.hiddenFilters, this.filterPanelData);
+    if (this.presetPending) {
+      this.presetKeys = selectionToPreset(this.filterSlices.keys, this.filterSelection);
+      this.presetPending = false;
+    }
+    this.cdr.markForCheck();
   }
 
   /** Recalcule items, groupes et Organizer hors zone, puis demande un rafraîchissement du template. */
@@ -321,9 +363,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const organizer = this.config.organizer;
     const menus = organizer?.enabled === true;
     const fullscreen = menus && organizer.fullscreen !== false && FullscreenManager.isSupported(this.el.nativeElement);
+    const hasFilters = menus && this.filterDefs.length > 0;
     this.organizerConfig = {
-      fields: menus && this.legendChips.length ? this.legendChips.map(c => ({ id: c.key, label: c.label, state: 'ready' as const })) : undefined,
+      fields: menus && this.fieldDefs.length ? this.fieldDefs.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
       groups: menus && organizer.groupBy?.length ? organizer.groupBy.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
+      slices: hasFilters ? this.filterDefs.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
       buttonLabel: organizer?.buttonLabel,
       buttonIcon: organizer?.buttonIcon,
       showButtonIcon: organizer?.showButtonIcon,
@@ -339,12 +383,13 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       onPreferencesClear: () => this.clearPreferences(),
     };
     this.organizerState = {
-      visibleFields: this.legendChips.filter(c => c.active).map(c => c.key),
+      visibleFields: this.fieldDefs.filter(f => this.visibleFields.has(f.key)).map(f => f.key),
       selectedGroupBy: this.groupByKey ?? undefined,
+      selectedSlices: this.filterDefs.filter(f => !this.hiddenFilters.has(f.key)).map(f => f.key),
     };
   }
 
-  /** Exporte en CSV les items affichés (après légende et recherche, y compris hors de la plage visible). */
+  /** Exporte en CSV les items affichés (après filtres et recherche, y compris hors de la plage visible). */
   exportCsv(): void {
     const config = this.config?.export;
     if (config?.enabled !== true) return;
@@ -364,24 +409,31 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     downloadCsv(csv, config.filename ?? 'timeline.csv');
   }
 
-  /** Mémorise les types masqués et le regroupement courants. */
+  /** Mémorise les filtres, les champs et le regroupement courants. */
   savePreferences(): void {
     if (!this.preferences) return;
-    this.preferences.save({ hiddenTypes: [...this.hiddenTypes], groupBy: this.groupByKey });
+    this.preferences.save({
+      filters: this.cloneSelection(),
+      hiddenFilters: [...this.hiddenFilters],
+      fields: [...this.visibleFields],
+      groupBy: this.groupByKey,
+    });
     this.hasSavedPreferences = true;
     this.refreshOrganizer();
     this.showStatus(this.i18n.preferencesSaved);
   }
 
-  /** Efface la vue mémorisée et revient à `initialHidden` / `defaultGroupBy`. */
+  /** Efface la vue mémorisée et revient aux valeurs initiales de la config. */
   clearPreferences(): void {
     if (!this.preferences) return;
     this.preferences.clear();
     this.hasSavedPreferences = false;
-    this.applyInitialHidden(true);
+    this.applyInitialFilters(true);
+    this.applyInitialFields(true);
     this.applyInitialGroupBy(true);
+    this.rebuildFilterPanel(false);
     this.refreshAndRender();
-    this.legendChange.emit([...this.hiddenTypes]);
+    this.filtersChange.emit(this.cloneSelection());
     this.groupByChange.emit(this.groupByKey);
     this.showStatus(this.i18n.preferencesCleared);
   }
@@ -396,7 +448,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     }, STATUS_MESSAGE_MS);
   }
 
-  /** Le gestionnaire suit `preferences.id` ; une vue sauvegardée prime sur `initialHidden` / `defaultGroupBy` au premier chargement. */
+  /** Le gestionnaire suit `preferences.id` ; une vue sauvegardée prime sur les valeurs initiales de la config au premier chargement. */
   private syncPreferences(): void {
     const id = this.showPreferences ? this.config.preferences!.id : undefined;
     if (id === undefined) {
@@ -410,17 +462,42 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const saved = this.preferences.load();
     this.hasSavedPreferences = saved !== null;
     if (!saved) return;
-    this.hiddenTypes = new Set(saved.hiddenTypes);
+    const knownFilters = new Set(this.filterDefs.map(f => f.key));
+    this.hiddenFilters = new Set(saved.hiddenFilters.filter(key => knownFilters.has(key)));
+    this.filterSelection = sanitizeSelection(saved.filters, this.filterDefs, this.hiddenFilters);
+    this.presetPending = true;
+    if (saved.fields) {
+      const knownFields = new Set(this.fieldDefs.map(f => f.key));
+      this.visibleFields = new Set(saved.fields.filter(key => knownFields.has(key)));
+    }
     this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
   }
 
-  /** `initialHidden` est appliqué au premier affichage, puis à chaque fois qu'il change. */
-  private applyInitialHidden(force = false): void {
-    const initial = this.config?.legend?.initialHidden;
-    const signature = initial?.join('\u0000');
-    if (!force && signature === this.lastInitialHidden) return;
-    this.lastInitialHidden = signature;
-    this.hiddenTypes = new Set(initial ?? []);
+  /** Filtres affichés et sélection : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent. */
+  private applyInitialFilters(force = false): void {
+    const defs = resolveFilterDefs(this.config, this.i18n.filterType);
+    this.filterDefs = defs;
+    const filterSignature = defs.map(d => `${d.key}:${d.hidden ? 1 : 0}`).join('\u0000');
+    const initial = this.config?.organizer?.initialFilters;
+    const initialSignature = JSON.stringify(initial ?? null);
+    const defsChanged = force || filterSignature !== this.filterSignature;
+    const initialChanged = force || initialSignature !== this.lastInitialFilters;
+    if (!defsChanged && !initialChanged) return;
+    this.filterSignature = filterSignature;
+    this.lastInitialFilters = initialSignature;
+    if (defsChanged) this.hiddenFilters = new Set(defs.filter(d => d.hidden).map(d => d.key));
+    this.filterSelection = sanitizeSelection(initialChanged ? initial : this.filterSelection, defs, this.hiddenFilters);
+    this.presetPending = true;
+  }
+
+  /** Champs affichés : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent. */
+  private applyInitialFields(force = false): void {
+    const defs = this.config?.organizer?.fields ?? [];
+    this.fieldDefs = defs;
+    const signature = defs.map(f => `${f.key}:${f.visible === false ? 0 : 1}`).join('\u0000');
+    if (!force && signature === this.fieldSignature) return;
+    this.fieldSignature = signature;
+    this.visibleFields = new Set(defs.filter(f => f.visible !== false).map(f => f.key));
   }
 
   /** `defaultGroupBy` est appliqué au premier affichage, puis à chaque fois qu'il change. */
@@ -495,23 +572,23 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
   private syncData(): void {
-    const legend = this.config.legend;
     const groupBy = this.activeGroupBy;
-    const mapped = mapTimelineItems(groupBy ? { ...this.config.item, group: groupBy.group } : this.config.item, this.data, {
+    const provider = groupBy ? applyGroupBy(this.config.item, groupBy) : this.config.item;
+    const mapped = mapTimelineItems(provider, this.data, {
       inProgress: this.config.inProgress,
-      legendType: legend?.type,
+      legendType: this.config.legend?.type,
+      fields: this.fieldDefs.filter(f => this.visibleFields.has(f.key)),
     });
     this.warnDuplicateIds(mapped.duplicateIds);
     this.rows = mapped.rows;
     this.types = mapped.types;
     this.allItems = mapped.items;
     this.hasInProgress = mapped.hasInProgress;
-    this.legendChips = legend ? buildLegendChips(legend, this.types, this.hiddenTypes) : [];
-    const typed = legend ? filterItemsByLegend(this.allItems, this.types, this.hiddenTypes) : this.allItems;
-    this.typeFilterActive = typed.length !== this.allItems.length;
+    this.filterPredicate = buildFilterPredicate(this.filterDefs, this.hiddenFilters, this.filterSelection);
+    const filtered = filterItemsByRows(this.allItems, this.rows, this.filterPredicate);
     this.searchedItems = this.appliedQuery
-      ? filterItemsByQuery(typed, this.rows, this.appliedQuery, this.config.search?.searchFields)
-      : typed;
+      ? filterItemsByQuery(filtered, this.rows, this.appliedQuery, this.config.search?.searchFields)
+      : filtered;
     this.matchedCount = this.searchedItems.length;
     this.renderItems();
   }
@@ -552,11 +629,12 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   private syncGroups(): void {
     const groupBy = this.activeGroupBy;
-    const groups = buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy) : this.config.groups);
+    const fallbackLabel = groupBy?.fallbackLabel ?? this.i18n.groupUnknown;
+    const groups = buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel) : this.config.groups);
     this.hasGroups = groups.length > 0;
     const hideBySearch = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
-    const hideByLegend = this.typeFilterActive && this.config.legend?.hideEmptyGroups !== false;
-    this.syncDataSet(this.groups, hideBySearch || hideByLegend ? filterGroupsByItems(groups, this.searchedItems) : groups);
+    const hideByFilters = this.filterPredicate !== null && this.config.organizer?.hideEmptyGroups !== false;
+    this.syncDataSet(this.groups, hideBySearch || hideByFilters ? filterGroupsByItems(groups, this.searchedItems) : groups);
   }
 
   private syncCustomTimes(): void {

@@ -62,11 +62,61 @@ describe('table.search', () => {
     it('accepte une phrase non fermée jusqu\'à la fin de la saisie', () => {
       expect(parse('"get us')).toEqual([{ text: 'get us', exclude: false, columnKey: null }]);
     });
+
+    describe('cellules vides', () => {
+      const parseEmpty = (query: string) => parseSearchQuery(query, lookup, ['N/A', 'null', 'vide']);
+
+      it('reconnaît colonne:"" et son exclusion', () => {
+        expect(parseEmpty('statut:""')).toEqual([{ text: '', exclude: false, columnKey: 'status', empty: true }]);
+        expect(parseEmpty('--host:""')).toEqual([{ text: '', exclude: true, columnKey: 'host', empty: true }]);
+        expect(parse('statut:""')).toEqual([{ text: '', exclude: false, columnKey: 'status', empty: true }]);
+      });
+
+      it('ignore colonne:" tant que le guillemet n\'est pas fermé', () => {
+        expect(parseEmpty('statut:"')).toEqual([]);
+      });
+
+      it('reconnaît N/A, null et vide sans tenir compte de la casse, en recherche libre ou après colonne:', () => {
+        expect(parseEmpty('n/a')).toEqual([{ text: '', exclude: false, columnKey: null, empty: true }]);
+        expect(parseEmpty('--NULL')).toEqual([{ text: '', exclude: true, columnKey: null, empty: true }]);
+        expect(parseEmpty('host:Vide')).toEqual([{ text: '', exclude: false, columnKey: 'host', empty: true }]);
+      });
+
+      it('ne confond pas un mot qui contient « vide » ou un mot entre guillemets avec une cellule vide', () => {
+        expect(parseEmpty('vidéo')).toEqual([{ text: 'video', exclude: false, columnKey: null }]);
+        expect(parseEmpty('"null"')).toEqual([{ text: 'null', exclude: false, columnKey: null }]);
+        expect(parseEmpty('host:"vide"')).toEqual([{ text: 'vide', exclude: false, columnKey: 'host' }]);
+      });
+
+      it('laisse "" global ignoré', () => {
+        expect(parseEmpty('  ""  ')).toEqual([]);
+      });
+    });
   });
 
   describe('matchesSearch', () => {
-    const row = { status: 'ko', host: 'localhost' } as Record<string, string>;
-    const run = (query: string) => matchesSearch(parse(query), () => Object.values(row), key => row[key] ?? '');
+    const row = { status: 'ko', host: 'localhost', team: '' } as Record<string, string | null>;
+    const run = (query: string, values: Record<string, string | null> = row) =>
+      matchesSearch(parse(query), () => Object.values(values), key => values[key] ?? '');
+    const runEmpty = (query: string, values: Record<string, string | null>) =>
+      matchesSearch(parseSearchQuery(query, lookup, ['n/a']), () => Object.values(values), key => values[key] ?? null);
+
+    it('trouve les cellules vides, globalement ou par colonne, et exclut les renseignées', () => {
+      const withTeam = { status: 'ko', host: '', team: 'a' };
+      expect(runEmpty('n/a', { status: 'ko', host: 'x' })).toBeFalse();
+      expect(runEmpty('n/a', withTeam)).toBeTrue();
+      expect(runEmpty('host:""', withTeam)).toBeTrue();
+      expect(runEmpty('status:""', withTeam)).toBeFalse();
+      expect(runEmpty('--host:""', withTeam)).toBeFalse();
+      expect(runEmpty('--status:""', withTeam)).toBeTrue();
+    });
+
+    it('traite une valeur inconnue (lazy non chargée) comme ni vide ni renseignée', () => {
+      const unknown = { status: null as string | null, host: 'x' };
+      expect(runEmpty('status:""', unknown)).toBeFalse();
+      expect(runEmpty('n/a', unknown)).toBeFalse();
+      expect(runEmpty('status:ko', unknown)).toBeFalse();
+    });
 
     it('exige chaque critère, toutes colonnes confondues', () => {
       expect(run('local ko')).toBeTrue();

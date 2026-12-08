@@ -1,10 +1,17 @@
 const STORAGE_PREFIX = 'jqtl_prefs_';
 
-/** Vue mémorisée : types masqués et regroupement actif. */
+/** Vue mémorisée : filtres, champs et regroupement. */
 export interface SavedTimelineView {
-  hiddenTypes: string[];
+  /** Valeurs sélectionnées, par clé de filtre. */
+  filters: Record<string, string[]>;
+  /** Filtres retirés du panneau (menu « Filtrer par »). */
+  hiddenFilters: string[];
+  /** Champs affichés ; `null` : réglage par défaut de la config. */
+  fields: string[] | null;
   groupBy: string | null;
 }
+
+const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string');
 
 /** Persistance de la vue dans le localStorage (clé fournie par `preferences.id`). */
 export class TimelinePreferencesManager {
@@ -14,15 +21,29 @@ export class TimelinePreferencesManager {
     this.key = STORAGE_PREFIX + id;
   }
 
-  /** Vue sauvegardée, ou `null` si absente, corrompue ou invalide. */
+  /**
+   * Vue sauvegardée, ou `null` si absente, corrompue ou invalide. L'ancien format (`hiddenTypes` + `groupBy`)
+   * est accepté : seul le regroupement est conservé.
+   */
   load(): SavedTimelineView | null {
     try {
       const raw = localStorage.getItem(this.key);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed?.hiddenTypes)) return null;
+      if (parsed === null || typeof parsed !== 'object') return null;
+      const legacy = Array.isArray(parsed.hiddenTypes);
+      const current = Array.isArray(parsed.hiddenFilters) && parsed.filters !== null && typeof parsed.filters === 'object';
+      if (!legacy && !current) return null;
+      const filters: Record<string, string[]> = {};
+      if (current) {
+        for (const [key, values] of Object.entries(parsed.filters)) {
+          if (isStringArray(values) && values.length) filters[key] = values;
+        }
+      }
       return {
-        hiddenTypes: parsed.hiddenTypes.filter((t: unknown): t is string => typeof t === 'string'),
+        filters,
+        hiddenFilters: current ? parsed.hiddenFilters.filter((k: unknown): k is string => typeof k === 'string') : [],
+        fields: current && isStringArray(parsed.fields) ? parsed.fields : null,
         groupBy: typeof parsed.groupBy === 'string' ? parsed.groupBy : null,
       };
     } catch {

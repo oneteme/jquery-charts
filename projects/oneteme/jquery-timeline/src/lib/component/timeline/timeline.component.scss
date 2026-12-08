@@ -17,7 +17,11 @@ jquery-timeline.visual-fullscreen {
   padding: 12px;
   background: var(--jqt-timeline-bg, var(--jqt-surface-color, #ffffff));
 
-  .jqt-timeline-host {
+  .jqt-timeline-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .jqt-timeline-main > .jqt-timeline-host {
     flex: 1 1 auto;
     min-height: 0;
   }

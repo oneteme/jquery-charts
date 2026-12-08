@@ -7,9 +7,10 @@ describe('TimelinePreferencesManager', () => {
 
   it('sauvegarde, relit et efface la vue', () => {
     expect(manager.load()).toBeNull();
-    manager.save({ hiddenTypes: ['build'], groupBy: 'kind' });
+    const view = { filters: { type: ['build'] }, hiddenFilters: ['status'], fields: ['thread'], groupBy: 'kind' };
+    manager.save(view);
     expect(manager.hasSaved()).toBeTrue();
-    expect(manager.load()).toEqual({ hiddenTypes: ['build'], groupBy: 'kind' });
+    expect(manager.load()).toEqual(view);
     manager.clear();
     expect(manager.hasSaved()).toBeFalse();
   });
@@ -19,11 +20,18 @@ describe('TimelinePreferencesManager', () => {
     expect(manager.load()).toBeNull();
     localStorage.setItem(manager.key, JSON.stringify({ hiddenTypes: 'x' }));
     expect(manager.load()).toBeNull();
+    localStorage.setItem(manager.key, JSON.stringify({ hiddenFilters: [], filters: null }));
+    expect(manager.load()).toBeNull();
+  });
+
+  it('lit l\'ancien format en ne conservant que le regroupement', () => {
+    localStorage.setItem(manager.key, JSON.stringify({ hiddenTypes: ['build'], groupBy: 'kind' }));
+    expect(manager.load()).toEqual({ filters: {}, hiddenFilters: [], fields: null, groupBy: 'kind' });
   });
 
   it('sépare les vues par identifiant', () => {
     const other = new TimelinePreferencesManager('other');
-    manager.save({ hiddenTypes: [], groupBy: null });
+    manager.save({ filters: {}, hiddenFilters: [], fields: null, groupBy: null });
     expect(other.load()).toBeNull();
   });
 });

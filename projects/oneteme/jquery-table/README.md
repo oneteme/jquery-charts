@@ -156,6 +156,7 @@ interface TableProvider<T = any> {
   labels?:       TableLabelsConfig;
   export?:       TableExportConfig<T>;
   lazyLoader?:   (lazyColumns: string[]) => Observable<T[]>;  // Charge les colonnes lazy (lignes complètes)
+  initialLazyColumns?: string[];          // Colonnes lazy déjà présentes dans le premier data (voir getInitialLazyColumns)
   preferences?:  TablePreferencesConfig;  // Sauvegarde dans localStorage
   pinning?:      TablePinningConfig;      // Épinglage de colonnes à gauche (activé par défaut)
   columnMinWidth?: number;                // Largeur minimale en px des colonnes sans minWidth ni width (aucune valeur par défaut)
@@ -241,11 +242,15 @@ interface TableSearchConfig {
 |---|---|
 | `get users` | Tous les mots doivent être présents, dans n'importe quelles colonnes (ET) |
 | `"get users"` | Expression exacte |
-| `-ko` | Exclut les lignes contenant ce mot (`-"deux mots"` accepté) |
+| `--ko` | Exclut les lignes contenant ce mot (`--"deux mots"` accepté) ; un `-` seul reste du texte |
 | `statut:ko` | Limite le critère à une colonne, désignée par sa `key`, son `header` ou son `header` sans espaces |
-| `-statut:ko` | Exclusion ciblée sur une colonne |
+| `--statut:ko` | Exclusion ciblée sur une colonne |
+| `N/A` (ou `null`, `vide`) | Lignes ayant au moins une cellule vide (`null`, `undefined`, `''`) : le mot affiché `N/A` se cherche comme n'importe quel texte. Mot exact, pas sous-chaîne (`vide` ne trouve pas « vidéo ») |
+| `statut:""` | Cellules vides de cette colonne (`statut:N/A` équivaut) |
+| `--statut:""` | Cellules renseignées de cette colonne |
+| `"N/A"` | Entre guillemets, le mot est cherché comme texte ordinaire (pas comme cellule vide) |
 
-Un préfixe `nom:` n'est interprété que si `nom` est une colonne connue : `17:54` ou `http://x` restent de simples textes. `searchColumns` ne restreint que les critères globaux ; un `colonne:` explicite peut viser n'importe quelle colonne. Un `colonne:` sans valeur (saisie en cours) est ignoré.
+Un préfixe `nom:` n'est interprété que si `nom` est une colonne connue : `17:54` ou `http://x` restent de simples textes. `searchColumns` ne restreint que les critères globaux ; un `colonne:` explicite peut viser n'importe quelle colonne. Un `colonne:` sans valeur (saisie en cours) est ignoré. Les mots « vide » sont le libellé `cellEmpty` plus `searchEmptyAliases` du token `JQT_I18N` (par défaut `null`, `vide`). Une colonne `lazy` non chargée n'est ni vide ni renseignée : elle ne répond à aucun critère.
 
 **Retour visuel.** Les termes trouvés sont surlignés dans les cellules (CSS Custom Highlight API, sans toucher au DOM : fonctionne aussi avec `jqtCellDef`) ; la couleur se règle avec `--jqt-search-highlight-bg`. Sur un navigateur sans cette API, seul le surlignage disparaît. Pendant une recherche, le compteur affiche `résultats / total` (total = lignes après les slices, avant la recherche). Si la recherche ne trouve rien, le tableau l'indique et propose de l'effacer. Une petite icône prévient quand des colonnes `lazy` non chargées sont ignorées par la recherche.
 
@@ -486,6 +491,22 @@ onLazyColumns(columns: string[]) {          // ex. ['address'], puis ['address',
 - Pour garder le tableau visible pendant la requête, ne pas passer `isLoading` à `true` : seul le skeleton de la colonne apparaît. Annuler la requête précédente (`switchMap`) évite qu'une réponse périmée soit prise pour la bonne.
 - En cas d'échec, passer `[lazyError]` à `true` : les colonnes en attente affichent « Réessayer » (cellule, ou en-tête de groupe si la colonne sert de Group by). Le clic réémet `lazyColumnsRequested` ; repasser `lazyError` à `false` au nouvel essai.
 - Sans `lazyLoader` ni écouteur, une colonne lazy activée resterait en skeleton : en développement, la table l'indique par un avertissement dans la console.
+
+### Rechargement de page : éviter la double requête
+
+Les préférences enregistrées peuvent restaurer une colonne lazy (colonne affichée, Group by, Slice by...). L'application envoie alors sa requête de base **avant** que la table n'ait lu ces préférences, et la table réclame la colonne juste après : deux requêtes. Pour n'en faire qu'une, l'application interroge d'abord les préférences avec `getInitialLazyColumns(config)`, inclut ces colonnes dans sa première requête et les déclare dans `config.initialLazyColumns` :
+
+```ts
+const lazy = getInitialLazyColumns(baseConfig);            // ex. ['details'] si l'utilisateur l'avait affichée
+this.api.fetch(lazy).subscribe(rows => {
+  this.config = { ...baseConfig, initialLazyColumns: lazy };
+  this.rows = rows;                                         // contient déjà les colonnes de `lazy`
+});
+```
+
+- `getInitialLazyColumns` lit le même `localStorage` que la table (`tableId` explicite ou déduit des colonnes, préférences activées par défaut) et retourne, dans l'ordre d'usage, les colonnes lazy affichées, en Group by, en Slice by (dynamique ou slice statique visible).
+- Les colonnes de `initialLazyColumns` sont considérées comme chargées : aucun événement `lazyColumnsRequested` ni appel à `lazyLoader` au premier rendu, et elles restent dans le cumul émis par la suite.
+- Une colonne utilisée mais absente de `initialLazyColumns` est demandée normalement ; sans cette option, le comportement est inchangé.
 - Une fois reçue, la colonne se comporte comme une colonne ordinaire : tri, recherche, Group by, Slice by, `value`, `sortValue`, `searchValue`, `jqtCellDef` et export CSV. L'export n'écrit jamais d'état de chargement ou d'erreur (cellule vide).
 
 ---
@@ -712,7 +733,7 @@ Activée par défaut. Un bouton punaise (`push_pin`) est placé à gauche du tit
 - Plusieurs colonnes peuvent être épinglées (3 au maximum par défaut, `maxColumns`). Elles sont placées en tête, dans l'ordre d'épinglage, et restent visibles lors du défilement horizontal, au-dessus des autres en-têtes et cellules. Une fois la limite atteinte, les boutons des autres colonnes sont désactivés.
 - Un second clic sur la punaise d'une colonne épinglée la désépingle et la remet à sa position d'origine parmi les colonnes non épinglées (mémorisée au moment de l'épinglage).
 - Si une colonne épinglée est masquée, son épingle est retirée.
-- Les épingles sont sauvegardées avec les préférences (`pinnedColumns`, plus `pinnedColumn` = première colonne épinglée, lu seul pour les préférences enregistrées avant l'épinglage multiple) lorsque `preferences` est activé et que l'utilisateur enregistre. Après restauration, la position d'origine n'est pas connue : le désépinglage laisse la colonne en place.
+- Les épingles sont sauvegardées avec les préférences (`pinnedColumns`, plus `pinnedColumn` = première colonne épinglée, lu seul pour les préférences enregistrées avant l'épinglage multiple) lorsque `preferences` est activé et que l'utilisateur enregistre. Les positions d'origine sont sauvegardées aussi (`pinnedOriginalIndexes`) : après rechargement, le désépinglage remet la colonne à sa place. Pour une préférence enregistrée sans ces positions, la colonne reprend sa place selon l'ordre de `columns`.
 - Le mode édition libère les épingles à l'entrée ; **Annuler** les rétablit.
 - Techniquement, chaque cellule du body est `sticky` avec un `left` égal à la largeur cumulée des colonnes épinglées qui la précèdent (mesurée et publiée sur `.table-frame` via `--jqt-pin-<rang>`) ; en-tête, voir « Synchronisation du défilement » ci-dessous.
 

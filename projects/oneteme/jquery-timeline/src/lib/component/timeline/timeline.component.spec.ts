@@ -145,22 +145,84 @@ describe('TimelineComponent', () => {
     expect(itemIds()).toEqual([1]);
   });
 
-  it('masque les items d\'un type via la légende et émet legendChange', () => {
+  it('filtre les items via « Filtrer par » (initialFilters, panneau) et émet filtersChange', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
-      legend: { enabled: true, type: field('kind'), showCounts: true },
+      legend: { type: field('kind') },
+      organizer: { enabled: true, initialFilters: { type: ['test'] } },
     };
     create(config, [task(1, 'build'), task(2, 'test'), task(3, 'test')]);
-    expect(component.legendChips.map(c => c.key)).toEqual(['build', 'test']);
-    const emitted: string[][] = [];
-    component.legendChange.subscribe(h => emitted.push(h));
+    expect(itemIds()).toEqual([2, 3]);
+    expect(component.filterSlices.keys).toEqual(['type']);
+    const emitted: unknown[] = [];
+    component.filtersChange.subscribe(s => emitted.push(s));
 
-    component.toggleType('test');
+    component.onFilterSelectionChange([['build']]);
     expect(itemIds()).toEqual([1]);
-    expect(emitted).toEqual([['test']]);
-
-    component.toggleType('test');
+    component.onFilterSelectionChange([[]]);
     expect(itemIds().length).toBe(3);
+    expect(emitted).toEqual([{ type: ['build'] }, {}]);
+  });
+
+  it('garde les items sans type quand le filtre Type est actif', () => {
+    const config: TimelineProvider<Task> = { ...baseConfig(), legend: { type: r => (r.kind === 'none' ? undefined : r.kind) } };
+    create(config, [task(1, 'build'), task(2, 'none')]);
+    component.onFilterSelectionChange([['test']]);
+    expect(itemIds()).toEqual([2]);
+  });
+
+  it('filtre sur un filtre personnalisé et masque un filtre depuis le menu Organizer', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: { enabled: true, filters: [{ key: 'lane', label: 'Lane', value: r => r.lane }], initialFilters: { lane: ['ops'] } },
+    };
+    create(config, [task(1, 'build', 'ci'), task(2, 'build', 'ops')]);
+    expect(itemIds()).toEqual([2]);
+
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: [] } } as any);
+    expect(component.filterSlices.keys).toEqual([]);
+    expect(itemIds().length).toBe(2);
+  });
+
+  it('affiche les champs visibles dans le libellé et le tooltip, et les masque via l\'Organizer', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: {
+        enabled: true,
+        fields: [
+          { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'tooltip', visible: false },
+        ],
+      },
+    };
+    create(config, [task(1, 'build', 'ci')]);
+    expect(internals().items.get(1).content).toBe('Task 1 · build');
+    expect(internals().items.get(1).title).toBeUndefined();
+
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['lane'] } } as any);
+    expect(internals().items.get(1).content).toBe('Task 1');
+    expect(internals().items.get(1).title).toContain('ci');
+  });
+
+  it('garde la sélection initiale une fois le panneau rendu et réagit à un clic dans le panneau', async () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      legend: { type: field('kind') },
+      organizer: { enabled: true, initialFilters: { type: ['test'] } },
+    };
+    create(config, [task(1, 'build'), task(2, 'test'), task(3, 'test')]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root().querySelector('slice-panel')).not.toBeNull();
+    expect(itemIds()).toEqual([2, 3]);
+
+    const items = Array.from(root().querySelectorAll<HTMLElement>('slice-panel .slice-item'));
+    const build = items.find(el => el.textContent?.trim().toLowerCase().startsWith('build'));
+    expect(build).toBeDefined();
+    build!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(itemIds().sort()).toEqual([1, 2, 3]);
   });
 
   it('regroupe dynamiquement les items puis revient aux groupes de la config', () => {
@@ -179,6 +241,18 @@ describe('TimelineComponent', () => {
     component.setGroupBy('unknown');
     expect(groupIds()).toEqual(['ci']);
     expect(emitted).toEqual(['kind', null]);
+  });
+
+  it('place les items sans valeur dans une lane « Non renseigné » en dernier', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: { enabled: true, groupBy: [{ key: 'kind', label: 'Type', group: r => (r.kind === 'none' ? undefined : r.kind) }] },
+    };
+    create(config, [task(1, 'build'), task(2, 'none')]);
+    component.setGroupBy('kind');
+    expect(internals().items.get(2).group).toBe('?');
+    expect(internals().groups.get('?').content).toBe('Non renseigné');
+    expect(groupIds()).toEqual(['build', '?']);
   });
 
   it('affiche les messages d\'état vide, surchargeables par JQTL_I18N et config.labels', () => {
@@ -203,28 +277,39 @@ describe('TimelineComponent', () => {
     expect(clicks).toEqual([jasmine.objectContaining({ id: 2 })]);
   });
 
-  it('mémorise et restaure la vue (types masqués, regroupement) via les préférences', () => {
+  it('mémorise et restaure la vue (filtres, champs, regroupement) via les préférences', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
-      legend: { enabled: true, type: field('kind') },
-      organizer: { enabled: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }] },
+      legend: { type: field('kind') },
+      organizer: {
+        enabled: true,
+        groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }],
+        fields: [{ key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' }],
+      },
       preferences: { enabled: true, id: 'spec' },
     };
     create(config, [task(1, 'build'), task(2, 'test')]);
-    component.toggleType('test');
+    component.onFilterSelectionChange([['build']]);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: [] } } as any);
     component.setGroupBy('kind');
     component.savePreferences();
-    expect(JSON.parse(localStorage.getItem('jqtl_prefs_spec')!)).toEqual({ hiddenTypes: ['test'], groupBy: 'kind' });
+    expect(JSON.parse(localStorage.getItem('jqtl_prefs_spec')!)).toEqual({
+      filters: { type: ['build'] }, hiddenFilters: [], fields: [], groupBy: 'kind',
+    });
     fixture.destroy();
 
     TestBed.resetTestingModule();
     create(config, [task(1, 'build'), task(2, 'test')]);
     expect(itemIds()).toEqual([1]);
     expect(groupIds()).toEqual(['build']);
+    expect(internals().items.get(1).content).toBe('Task 1');
 
     component.clearPreferences();
     expect(localStorage.getItem('jqtl_prefs_spec')).toBeNull();
+    expect(itemIds().length).toBe(2);
+    expect(internals().items.get(1).content).toBe('Task 1 · ci');
   });
+
 
   it('exporte en CSV les items filtrés avec le nom des lanes et un nom de fichier .csv', async () => {
     const created: Blob[] = [];
@@ -310,20 +395,20 @@ describe('TimelineComponent', () => {
       expect(itemIds().length).toBeLessThan(60);
     });
 
-    it('masque les lanes vides quand la légende masque un type', () => {
+    it('masque les lanes vides quand un filtre écarte leurs items, sauf avec hideEmptyGroups: false', () => {
       const config: TimelineProvider<Task> = {
         ...baseConfig(),
         groups: [{ id: 'ci', content: 'CI' }, { id: 'ops', content: 'Ops' }],
-        legend: { enabled: true, type: field('kind') },
+        legend: { type: field('kind') },
       };
       create(config, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
-      component.toggleType('test');
+      component.onFilterSelectionChange([['build']]);
       expect(groupIds()).toEqual(['ci']);
-      component.toggleType('test');
+      component.onFilterSelectionChange([[]]);
       expect(groupIds().length).toBe(2);
 
-      update({ ...config, legend: { ...config.legend!, hideEmptyGroups: false } }, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
-      component.toggleType('test');
+      update({ ...config, organizer: { hideEmptyGroups: false } }, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
+      component.onFilterSelectionChange([['build']]);
       expect(groupIds().length).toBe(2);
     });
 

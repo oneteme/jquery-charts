@@ -19,20 +19,7 @@
       <span class="jqt-timeline-search-count" role="status" [attr.aria-label]="i18n.searchCount + ' : ' + matchedCount">{{ matchedCount }}</span>
     </div>
   </div>
-  <div class="jqt-timeline-toolbar-right" *ngIf="showLegend || showOrganizer">
-    <div class="jqt-timeline-legend" role="group" [attr.aria-label]="i18n.legendLabel" *ngIf="showLegend">
-      <button
-        *ngFor="let chip of legendChips; trackBy: trackChip"
-        type="button"
-        class="jqt-timeline-chip"
-        [class.inactive]="!chip.active"
-        [attr.aria-pressed]="chip.active"
-        [style.--jqt-timeline-chip-color]="chip.color"
-        (click)="toggleType(chip.key)"
-      >
-        <span class="jqt-timeline-chip-dot"></span>{{ chip.label }}<span class="jqt-timeline-chip-count" *ngIf="showLegendCounts">{{ chip.count }}</span>
-      </button>
-    </div>
+  <div class="jqt-timeline-toolbar-right" *ngIf="showOrganizer">
     <timeline-organizer-button
       *ngIf="showOrganizer"
       [config]="organizerConfig"
@@ -42,6 +29,23 @@
     </timeline-organizer-button>
   </div>
 </div>
-<div class="jqt-timeline-empty" role="status" *ngIf="emptyMessage as message">{{ message }}</div>
-<div class="jqt-timeline-status" role="status" *ngIf="statusMessage">{{ statusMessage }}</div>
-<div #host class="jqt-timeline-host"></div>
+<div class="jqt-timeline-layout" [class.has-filters]="showFilters" [class.filters-collapsed]="filtersCollapsed">
+  <div class="jqt-timeline-filters" role="region" [attr.aria-label]="i18n.filtersLabel" *ngIf="showFilters">
+    <slice-panel
+      [sliceConfigs]="filterSlices.configs"
+      [columns]="filterSlices.columns"
+      [data]="filterPanelData"
+      [showCounts]="showFilterCounts"
+      [collapsedByDefault]="filtersCollapsed"
+      [alwaysShow]="true"
+      [presetKeys]="presetKeys"
+      (activeKeysChange)="onFilterSelectionChange($event)"
+      (collapsedChange)="onFilterPanelCollapse($event)">
+    </slice-panel>
+  </div>
+  <div class="jqt-timeline-main">
+    <div class="jqt-timeline-empty" role="status" *ngIf="emptyMessage as message">{{ message }}</div>
+    <div class="jqt-timeline-status" role="status" *ngIf="statusMessage">{{ statusMessage }}</div>
+    <div #host class="jqt-timeline-host"></div>
+  </div>
+</div>

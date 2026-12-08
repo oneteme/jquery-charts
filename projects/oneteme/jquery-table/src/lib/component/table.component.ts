@@ -17,7 +17,7 @@ import { JqtI18n, JQT_I18N, JQT_I18N_DEFAULTS } from '../jqt-i18n.token';
 import { provideOrganizerI18nFromJqt } from '../jqt-organizer-i18n';
 import { JqtCellDefDirective } from '../directive/jqt-cell-def.directive';
 import { SliceConfig, SlicePanelComponent, OrganizerFacade, GroupByManager, OrganizerConfig, OrganizerButtonEvent, OrganizerState, OrganizerIconFontSet, ORGANIZER_I18N } from '@oneteme/jquery-organizer';
-import { getFrenchPaginatorIntl, humanizeKey, normalizeCellValue } from './table.utils';
+import { getFrenchPaginatorIntl, hashColumnKeys, humanizeKey, normalizeCellValue } from './table.utils';
 import { buildColumnLookup, findMatchRanges, foldText, getSearchHighlight, matchesSearch, parseSearchQuery, SearchTerm } from './table.search';
 import { TablePreferencesManager } from './table-preferences.manager';
 import { ExportManager } from './export.manager';
@@ -239,6 +239,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
   private _loaderRows: T[] | null = null;
   private _loaderSub?: Subscription;
   private _lazyWarned = false;
+  private _initialLazySeeded = false;
   /** Colonnes de la dernière config résolue : évite de reconstruire le tableau (et d'agiter le panneau de slices) à chaque rafraîchissement. */
   private _columnsSource?: TableColumnProvider<T>[];
   private _columnsNormalized?: TableColumnProvider<T>[];
@@ -936,6 +937,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     queueMicrotask(() => {
       this._lazyFlushQueued = false;
       if (this._destroyed || !this._resolvedData.length) return;
+      this._seedInitialLazyColumns();
       const idle = this._usedLazyColumns().filter(c => !this._lazyColumnStatus.has(c.key));
       if (!idle.length) return;
       this._warnIfNoLazySource(idle);
@@ -945,6 +947,19 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       this._scheduleRender();
       this._cdr.markForCheck();
     });
+  }
+
+  /**
+   * Colonnes lazy déjà présentes dans le premier `data` (`config.initialLazyColumns`) : prêtes d'emblée, sans nouvelle requête.
+   * Une seule fois, et seulement si le tableau les utilise ; une colonne utilisée mais non déclarée reste demandée normalement.
+   */
+  private _seedInitialLazyColumns(): void {
+    if (this._initialLazySeeded) return;
+    this._initialLazySeeded = true;
+    const initial = new Set(this.resolvedConfig.initialLazyColumns ?? []);
+    if (!initial.size) return;
+    const keys = this._usedLazyColumns().map(c => c.key).filter(key => initial.has(key) && !this._lazyColumnStatus.has(key));
+    if (keys.length) this._setLazyStatus(keys, 'loaded');
   }
 
   /** Appelle `config.lazyLoader` avec toutes les colonnes lazy demandées ; sa réponse remplace `data`. */
@@ -1760,16 +1775,27 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     this.refreshViewModel();
   }
 
-  /** Remet la colonne à sa position d'origine parmi les colonnes non épinglées (index mémorisé avant l'épinglage). */
+  /**
+   * Remet la colonne à sa position d'origine parmi les colonnes non épinglées (index mémorisé avant l'épinglage,
+   * puis sauvegardé dans les préférences). Sans index connu (anciennes préférences), elle retrouve sa place selon l'ordre de la config.
+   */
   private _unpinColumn(key: string): void {
-    const index = this._pinnedOriginalIndexes.get(key);
+    let index = this._pinnedOriginalIndexes.get(key);
     this._pinnedOriginalIndexes.delete(key);
     this._pinnedColumnKeys = this._pinnedColumnKeys.filter(k => k !== key);
     const fields = this._organizer.fields.activeFields;
     const column = fields.find(c => c.key === key);
-    if (!column || index === undefined || index < 0) return;
+    if (!column) return;
     const pinned = this._pinnedColumnKeys.map(k => fields.find(c => c.key === k)).filter((c): c is TableColumnProvider<T> => !!c);
     const rest = fields.filter(c => c !== column && !pinned.includes(c));
+    if (index === undefined || index < 0) {
+      const configOrder = (this.resolvedConfig.columns ?? []).map(c => c.key);
+      const rank = (c: TableColumnProvider<T>): number => {
+        const position = configOrder.indexOf(c.key);
+        return position < 0 ? Number.MAX_SAFE_INTEGER : position;
+      };
+      index = rest.filter(c => rank(c) < rank(column)).length;
+    }
     rest.splice(Math.min(index, rest.length), 0, column);
     this._organizer.setActiveFields([...pinned, ...rest]);
   }
@@ -1812,6 +1838,9 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       columnWidths:        Object.keys(this._columnWidths).length ? { ...this._columnWidths } : undefined,
       pinnedColumns:       [...this._pinnedColumnKeys],
       pinnedColumn:        this._pinnedColumnKeys[0] ?? null,
+      pinnedOriginalIndexes: Object.fromEntries(
+        this._pinnedColumnKeys.filter(k => this._pinnedOriginalIndexes.has(k)).map(k => [k, this._pinnedOriginalIndexes.get(k)!])
+      ),
       slicePanelCollapsed: this._slicePanelCollapsed,
       hiddenSliceKeys:     [...this._staticSliceHiddenKeys],
       dynamicSliceKeys:    dynamicSliceKeys.length ? dynamicSliceKeys : undefined,
@@ -1916,6 +1945,13 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (savedPins !== undefined && this.isPinningEnabled) {
       this._pinnedColumnKeys = [...new Set(savedPins)].slice(0, this.maxPinnedColumns);
       this._pinnedOriginalIndexes.clear();
+      const savedIndexes = saved.pinnedOriginalIndexes;
+      if (savedIndexes && typeof savedIndexes === 'object') {
+        for (const key of this._pinnedColumnKeys) {
+          const index = savedIndexes[key];
+          if (Number.isInteger(index) && index >= 0) this._pinnedOriginalIndexes.set(key, index);
+        }
+      }
     }
     // Group by
     if (saved.groupBy !== undefined) {
@@ -2347,7 +2383,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     // Mode HTML : [view] prend le dessus sur config.view si fourni (Phase 3).
     const view = this.view ?? config.view;
 
-    const autoTableId = config.preferences?.tableId || TableComponent._hashColumns((columns || []).map(c => c.key));
+    const autoTableId = config.preferences?.tableId || hashColumnKeys((columns || []).map(c => c.key));
     const exportConfig: TableExportConfig<T> = {
       enabled: true,
       filename: autoTableId,
@@ -2438,16 +2474,6 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     else this._runSearch();
   }
 
-  private static _hashColumns(keys: string[]): string {
-    const str = keys.join('|');
-    let h = 0x811c9dc5;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h.toString(16).padStart(8, '0');
-  }
-
   private resolveData(): T[] {
     if (this._loaderRows) {
       return this._loaderRows;
@@ -2496,7 +2522,8 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     const terms = this._activeSearchTerms();
     if (!terms.length) return filtered;
     const searchCols = this._searchedColumns();
-    const foldedValue = (col: TableColumnProvider<T>, row: T): string => {
+    const foldedValue = (col: TableColumnProvider<T>, row: T): string | null => {
+      if (col.lazy && this._lazyColumnStatus.get(col.key) !== 'loaded') return null;
       const value = this.getDisplayValueForSearch(col, row);
       return value == null ? '' : foldText(String(value));
     };
@@ -2505,7 +2532,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
       () => searchCols.map(col => foldedValue(col, row)),
       key => {
         const col = this._columnMap.get(key);
-        return col ? foldedValue(col, row) : '';
+        return col ? foldedValue(col, row) : null;
       },
     ));
   }
@@ -2523,7 +2550,7 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (!query) return [];
     const cache = this._searchTermsCache;
     if (cache?.query === query && cache.columns === this._columnMap) return cache.terms;
-    const terms = parseSearchQuery(query, buildColumnLookup(this._columnMap.values()));
+    const terms = parseSearchQuery(query, buildColumnLookup(this._columnMap.values()), [this.i18n.cellEmpty, ...(this.i18n.searchEmptyAliases ?? [])]);
     this._searchTermsCache = { query, columns: this._columnMap, terms };
     return terms;
   }
@@ -2596,12 +2623,17 @@ export class TableComponent<T = any> implements OnChanges, AfterContentInit, Aft
     if (!registry || !scroller || !terms.length) return;
 
     const globalNeedles = terms.filter(term => term.columnKey === null).map(term => term.text);
+    const globalEmpty = terms.some(term => term.columnKey === null && term.empty);
+    const emptyLabel = foldText(this.i18n.cellEmpty);
     const keyByClass = new Map([...this._columnMap.keys()].map(key => [`mat-column-${key.replaceAll(/[^a-z0-9_-]/gi, '-')}`, key]));
     const ranges: Range[] = [];
     scroller.querySelectorAll<HTMLElement>('td.mat-mdc-cell:not(.group-header-cell)').forEach(cell => {
       const className = Array.from(cell.classList).find(name => keyByClass.has(name));
       const columnKey = className ? keyByClass.get(className) : undefined;
-      const needles = [...globalNeedles, ...terms.filter(term => term.columnKey !== null && term.columnKey === columnKey).map(term => term.text)];
+      const columnTerms = terms.filter(term => term.columnKey !== null && term.columnKey === columnKey);
+      const needles = [...globalNeedles, ...columnTerms.map(term => term.text)];
+      // Une cellule vide affiche le libellé « N/A » : il est surligné quand un critère « vide » la vise.
+      if ((globalEmpty || columnTerms.some(term => term.empty)) && cell.querySelector('.cell-empty')) needles.push(emptyLabel);
       if (!needles.length) return;
       const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
