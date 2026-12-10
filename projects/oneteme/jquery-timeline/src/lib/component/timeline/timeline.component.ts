@@ -25,13 +25,23 @@ import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token'
 import { buildTimelineCsv, downloadCsv } from '../../service/timeline-export';
 import { TimelinePreferencesManager } from '../../service/timeline-preferences';
 
+// `overflowMethod: 'none'` : le tooltip peut déborder du conteneur de la timeline ; `observeTooltipViewport` le garde dans le viewport
 const DEFAULT_OPTIONS: TimelineOptions = {
-  tooltip: { followMouse: true },
+  tooltip: { followMouse: true, overflowMethod: 'none' },
 };
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
+/** Marge minimale (px) entre un tooltip et le bord du viewport. */
+const TOOLTIP_VIEWPORT_PADDING = 4;
 const STATUS_MESSAGE_MS = 4000;
 /** Délai minimal entre deux rechargements du windowing pendant un déplacement de la plage. */
 const WINDOWING_REFRESH_MS = 150;
+
+/** Décalage (px) qui garde une boîte de taille `size` dans le viewport sur un axe ; le bord début prime si elle est trop grande. */
+function viewportShift(start: number, size: number, viewport: number): number {
+  const pad = TOOLTIP_VIEWPORT_PADDING;
+  if (start + size > viewport - pad) return Math.max(viewport - pad - size - start, pad - start);
+  return start < pad ? pad - start : 0;
+}
 
 /** Chemins (`cluster.maxItems`) de toutes les options, pour détecter celles qu'une nouvelle config retire. */
 function collectOptionPaths(value: unknown, prefix = '', paths = new Set<string>()): Set<string> {
@@ -87,6 +97,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   @HostBinding('class.visual-fullscreen') isFullscreen = false;
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLElement>;
+  @ViewChild(SlicePanelComponent) private slicePanelRef?: SlicePanelComponent<T>;
 
   /** Saisie en cours dans la barre de recherche. */
   searchQuery = '';
@@ -137,6 +148,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private customTimeIds: TimelineId[] = [];
   private resizeObserver?: ResizeObserver;
   private resizeFrame?: number;
+  private tooltipObserver?: MutationObserver;
+  /** Décalage appliqué au tooltip courant pour rester dans le viewport. */
+  private tooltipShift = { x: 0, y: 0 };
   private rangeTimer?: ReturnType<typeof setTimeout>;
   private progressTimer?: ReturnType<typeof setInterval>;
   private progressMs?: number;
@@ -161,7 +175,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   get showExport(): boolean { return this.config?.export?.enabled === true; }
   get showPreferences(): boolean { return this.config?.preferences?.enabled === true && !!this.config.preferences.id; }
   get showOrganizer(): boolean { return this.config?.organizer?.enabled === true || this.showExport || this.showPreferences; }
-  get showToolbar(): boolean { return this.showSearchBar || this.showOrganizer; }
+  get showToolbar(): boolean { return this.showSearchBar || this.showOrganizer || this.showFilterExpandBtn; }
+  /** Panneau demandé : au moins un filtre coché dans l'Organizer (sélection initiale, préférences ou choix manuel). */
+  get filtersOpen(): boolean { return this.filterDefs.some(def => !this.hiddenFilters.has(def.key)); }
+  get filtersVisible(): boolean { return this.showFilters && this.filtersOpen && !this.filtersCollapsed; }
+  get showFilterExpandBtn(): boolean { return this.showFilters && this.filtersOpen && this.filtersCollapsed; }
   get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
 
   get searchPlaceholder(): string { return this.config?.search?.placeholder ?? this.i18n.searchPlaceholder; }
@@ -189,6 +207,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.mountTimeline(this.buildOptions());
       this.syncProgressTimer();
       this.observeResize();
+      this.observeTooltipViewport();
     });
     this.fitIfNeeded();
     this.cdr.detectChanges();
@@ -224,6 +243,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     clearInterval(this.progressTimer);
     if (this.resizeFrame !== undefined) cancelAnimationFrame(this.resizeFrame);
     this.resizeObserver?.disconnect();
+    this.tooltipObserver?.disconnect();
     this.timeline?.destroy();
     this.timeline = undefined;
   }
@@ -311,6 +331,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   onFilterPanelCollapse(collapsed: boolean): void {
     this.filtersCollapsed = collapsed;
     this.cdr.markForCheck();
+  }
+
+  /** Bouton de la toolbar : rouvre le panneau replié (l'état est propagé par `collapsedChange`). */
+  expandFilterPanel(): void {
+    this.slicePanelRef?.togglePanel();
   }
 
   /** Affiche ou retire des filtres du panneau ; la sélection d'un filtre retiré est abandonnée. */
@@ -473,7 +498,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
   }
 
-  /** Filtres affichés et sélection : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent. */
+  /**
+   * Filtres affichés et sélection : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent.
+   * Un filtre n'est affiché au chargement que s'il a une sélection initiale et n'est pas `hidden`.
+   */
   private applyInitialFilters(force = false): void {
     const defs = resolveFilterDefs(this.config, this.i18n.filterType);
     this.filterDefs = defs;
@@ -485,8 +513,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (!defsChanged && !initialChanged) return;
     this.filterSignature = filterSignature;
     this.lastInitialFilters = initialSignature;
-    if (defsChanged) this.hiddenFilters = new Set(defs.filter(d => d.hidden).map(d => d.key));
-    this.filterSelection = sanitizeSelection(initialChanged ? initial : this.filterSelection, defs, this.hiddenFilters);
+    const configHidden = new Set(defs.filter(d => d.hidden).map(d => d.key));
+    this.filterSelection = sanitizeSelection(initialChanged ? initial : this.filterSelection, defs, configHidden);
+    this.hiddenFilters = new Set(defs.filter(d => !this.filterSelection[d.key]).map(d => d.key));
     this.presetPending = true;
   }
 
@@ -530,7 +559,6 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const options = mergeDeep({}, DEFAULT_OPTIONS, this.config?.options ?? {}) as TimelineOptions;
     if (this.isFullscreen) options.height = '100%';
     else if (this.config?.height) options.height = this.config.height;
-    else if (options.height === undefined) options.height = '';
     return options;
   }
 
@@ -558,6 +586,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       options.start = range.start;
       options.end = range.end;
     }
+    this.tooltipShift = { x: 0, y: 0 };
     const timeline = new Timeline(this.host.nativeElement, this.items, options);
     this.timeline = timeline;
     if (this.hasGroups) timeline.setGroups(this.groups);
@@ -738,6 +767,27 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.progressTimer = setInterval(() => {
       if (this.hasInProgress && !document.hidden) this.syncData();
     }, interval);
+  }
+
+  /** vis ne recale que sur son conteneur : le tooltip est décalé par `transform` seulement lorsqu'il sort du viewport. */
+  private observeTooltipViewport(): void {
+    if (typeof MutationObserver === 'undefined') return;
+    this.tooltipObserver = new MutationObserver(mutations => {
+      for (const mutation of mutations) {
+        const target = mutation.target as HTMLElement;
+        if (target.classList.contains('vis-tooltip')) this.clampTooltip(target);
+      }
+    });
+    this.tooltipObserver.observe(this.host.nativeElement, { attributes: true, attributeFilter: ['style'], subtree: true });
+  }
+
+  private clampTooltip(tooltip: HTMLElement): void {
+    const rect = tooltip.getBoundingClientRect();
+    const x = viewportShift(rect.left - this.tooltipShift.x, rect.width, window.innerWidth);
+    const y = viewportShift(rect.top - this.tooltipShift.y, rect.height, window.innerHeight);
+    if (x === this.tooltipShift.x && y === this.tooltipShift.y) return;
+    this.tooltipShift = { x, y };
+    tooltip.style.transform = x || y ? `translate(${x}px, ${y}px)` : '';
   }
 
   private observeResize(): void {

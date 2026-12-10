@@ -21,6 +21,8 @@ export interface JqtlI18n {
   searchCount: string;
   /** Libellé accessible du panneau de filtres. */
   filtersLabel: string;
+  /** Titre du bouton qui ré-affiche le panneau de filtres replié. */
+  expandFilterTitle: string;
   /** Titre du filtre « Type » (défini par `legend`). */
   filterType: string;
   /** Libellé de la lane des items sans groupe, quand un regroupement est actif. */
@@ -47,6 +49,7 @@ export const JQTL_I18N_DEFAULTS: JqtlI18n = {
   searchClear: 'Effacer la recherche',
   searchCount: 'Résultats',
   filtersLabel: 'Filtres',
+  expandFilterTitle: 'Déplier le filtre',
   filterType: 'Type',
   groupUnknown: 'Non renseigné',
   emptyState: 'Aucune donnée',

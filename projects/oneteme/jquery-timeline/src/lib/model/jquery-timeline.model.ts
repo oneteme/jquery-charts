@@ -129,7 +129,7 @@ export interface TimelineFilterDef<T = any> {
   singleSelect?: boolean;
   /** Les lignes sans valeur ne sont jamais filtrées et n'ont pas de catégorie « Vide ». Par défaut : `false`. */
   keepEmpty?: boolean;
-  /** Filtre non affiché au chargement ; il reste activable depuis le menu « Filtrer par ». */
+  /** Filtre jamais affiché au chargement, même avec une sélection initiale ; il reste activable depuis le menu « Filtrer par ». */
   hidden?: boolean;
 }
 
@@ -186,7 +186,7 @@ export interface TimelineOrganizerConfig<T = any> {
   defaultGroupBy?: string;
   /** Filtres proposés (« Filtrer par »), après le filtre « Type » défini par `legend`. */
   filters?: TimelineFilterDef<T>[];
-  /** Valeurs sélectionnées au chargement, par clé de filtre. */
+  /** Valeurs sélectionnées au chargement, par clé de filtre. Un filtre sélectionné ici est affiché (et coché dans l'Organizer) ; sans sélection, le panneau reste masqué. */
   initialFilters?: Record<string, string[]>;
   filterPanel?: TimelineFilterPanelConfig;
   /** Quand un filtre est actif, masque aussi les groupes sans item restant. Par défaut : `true`. */

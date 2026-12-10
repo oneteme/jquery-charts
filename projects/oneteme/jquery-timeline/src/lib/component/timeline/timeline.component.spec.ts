@@ -167,7 +167,22 @@ describe('TimelineComponent', () => {
   it('garde les items sans type quand le filtre Type est actif', () => {
     const config: TimelineProvider<Task> = { ...baseConfig(), legend: { type: r => (r.kind === 'none' ? undefined : r.kind) } };
     create(config, [task(1, 'build'), task(2, 'none')]);
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
     component.onFilterSelectionChange([['test']]);
+    expect(itemIds()).toEqual([2]);
+  });
+
+  it('n\'affiche le panneau qu\'avec un filtre coché : sélection initiale ou choix dans l\'Organizer', () => {
+    const legend = { type: (r: Task) => r.kind };
+    create({ ...baseConfig(), legend }, [task(1, 'build'), task(2, 'test')]);
+    expect(component.filtersOpen).toBeFalse();
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
+    expect(component.filtersOpen).toBeTrue();
+    fixture.destroy();
+
+    TestBed.resetTestingModule();
+    create({ ...baseConfig(), legend, organizer: { enabled: true, initialFilters: { type: ['test'] } } }, [task(1, 'build'), task(2, 'test')]);
+    expect(component.filtersOpen).toBeTrue();
     expect(itemIds()).toEqual([2]);
   });
 
@@ -289,6 +304,7 @@ describe('TimelineComponent', () => {
       preferences: { enabled: true, id: 'spec' },
     };
     create(config, [task(1, 'build'), task(2, 'test')]);
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
     component.onFilterSelectionChange([['build']]);
     component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: [] } } as any);
     component.setGroupBy('kind');
@@ -402,6 +418,7 @@ describe('TimelineComponent', () => {
         legend: { type: field('kind') },
       };
       create(config, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
+      component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
       component.onFilterSelectionChange([['build']]);
       expect(groupIds()).toEqual(['ci']);
       component.onFilterSelectionChange([[]]);

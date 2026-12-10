@@ -50,6 +50,28 @@ jquery-timeline {
     align-items: center;
     gap: 6px;
   }
+  // Bouton de ré-ouverture du panneau de filtres (même rendu que `.slice-expand-btn` de jquery-table)
+  .jqt-timeline-filter-expand-btn {
+    flex-shrink: 0;
+    width: tok(toolbar-control-height, 34px, jqt-toolbar-control-height);
+    height: tok(toolbar-control-height, 34px, jqt-toolbar-control-height);
+    border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+    border-radius: 8px;
+    background: tok(bg, #ffffff, jqt-surface-color);
+    color: tok(text-color, #111827, jqt-text-color);
+    padding: 0;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    &:hover { border-color: tok(text-muted-color, #9ca3af, jqt-text-muted); }
+  }
+  .jqt-timeline-filter-expand-icon {
+    width: 18px;
+    height: 18px;
+  }
   .jqt-timeline-search {
     display: inline-flex;
     align-items: center;
@@ -132,29 +154,41 @@ jquery-timeline {
     gap: 6px;
   }
 
-  // Panneau « Filtrer par » (slice-panel de jquery-organizer) à gauche de la timeline
+  // Panneau « Filtrer par » (slice-panel de jquery-organizer) à gauche de la timeline.
+  // Largeur animée à l'ouverture/fermeture ; hauteur = contenu du panneau (ne suit pas la hauteur de la timeline).
   .jqt-timeline-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    column-gap: 12px;
+    display: flex;
+    align-items: flex-start;
     min-width: 0;
-
-    &.has-filters {
-      grid-template-columns:
-        minmax(var(--jqt-slice-panel-min-width, 155px), var(--jqt-slice-panel-max-width, 190px))
-        minmax(0, 1fr);
-      min-height: 240px;
-    }
-    &.has-filters.filters-collapsed { grid-template-columns: 40px minmax(0, 1fr); }
   }
   .jqt-timeline-filters {
-    position: relative;
-    min-width: 0;
+    flex: 0 0 auto;
+    width: var(--jqt-slice-panel-max-width, 190px);
+    min-width: var(--jqt-slice-panel-min-width, 155px);
+    margin-right: 12px;
+    overflow: hidden;
+    transition:
+      width 150ms ease-out,
+      min-width 150ms ease-out,
+      margin-right 150ms ease-out,
+      opacity 150ms ease-out,
+      visibility 150ms;
 
-    slice-panel {
-      position: absolute;
-      inset: 0;
+    &.is-collapsed {
+      width: 0;
+      min-width: 0;
+      margin-right: 0;
+      opacity: 0;
+      visibility: hidden;
     }
+  }
+  // Colonne droite du layout : toolbar + zone principale (même rôle que `.table-shell` dans jquery-table)
+  .jqt-timeline-shell {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
   }
   .jqt-timeline-main {
     min-width: 0;
@@ -168,6 +202,9 @@ jquery-timeline {
     color: tok(text-color, #111827, jqt-text-color);
     font-family: inherit;
     font-size: tok(font-size, 12px);
+    // `overflow: visible` (au lieu de vis : hidden) pour que les tooltips ne soient pas coupés
+    border-radius: tok(border-radius, 6px);
+    overflow: visible;
   }
 
   // Axe, grille et libellés de groupes
@@ -175,6 +212,11 @@ jquery-timeline {
     &.vis-bottom, &.vis-top, &.vis-center, &.vis-left, &.vis-right {
       border-color: tok(border-color, #e5e7eb, jqt-border-color);
     }
+    // Le contour extérieur est porté par `.vis-timeline` : les bordures posées sur un bord du conteneur
+    // sont retirées (sinon elles se doublent). Les séparateurs internes (labels / contenu, axe) restent.
+    &.vis-left { border-top-width: 0; }
+    &.vis-center { border-top-width: 0; border-right-width: 0; }
+    &.vis-bottom { border-right-width: 0; }
   }
   .vis-time-axis {
     .vis-text { color: tok(text-secondary-color, #6b7280, jqt-text-secondary); }
@@ -243,10 +285,14 @@ jquery-timeline .vis-tooltip {
   background: tok(tooltip-bg, #ffffff, jqt-surface-color);
   color: tok(tooltip-color, #111827, jqt-text-color);
   border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
-  border-radius: 6px;
+  border-radius: tok(border-radius, 6px);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
   padding: 6px 10px;
   font-family: inherit;
   font-size: tok(font-size, 12px);
+  // vis met `nowrap` : un message long élargissait le tooltip au-delà du viewport
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: min(420px, calc(100vw - 16px));
   line-height: 1.4;
 }

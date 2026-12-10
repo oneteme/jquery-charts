@@ -183,8 +183,8 @@ organizer: {
 }
 ```
 
-Le panneau « Filtrer par » (`slice-panel` de jquery-organizer) s'affiche à gauche de la timeline, repliable. Les valeurs d'un même filtre sont combinées en **OU**, les filtres entre eux en **ET** ;
-« Vide » cible les lignes sans valeur. Un filtre peut être `singleSelect`, `keepEmpty` (les lignes sans valeur restent visibles) ou `hidden` (proposé dans le menu, absent du panneau au départ).
+Le panneau « Filtrer par » (`slice-panel` de jquery-organizer) s'affiche à gauche de la timeline, repliable. Il n'est affiché que si au moins un filtre est coché dans le menu « Filtrer par » : un filtre est coché par `initialFilters`, par les préférences ou manuellement. Replié, il laisse un bouton pour le rouvrir dans la barre d'outils. Les valeurs d'un même filtre sont combinées en **OU**, les filtres entre eux en **ET** ;
+« Vide » cible les lignes sans valeur. Un filtre peut être `singleSelect`, `keepEmpty` (les lignes sans valeur restent visibles) ou `hidden` (jamais affiché au chargement, même avec `initialFilters`).
 Quand un filtre est actif, les lanes sans item restant sont masquées (`hideEmptyGroups: false` pour les conserver). `initialFilters` présélectionne des valeurs (clé de filtre → valeurs, `'__empty__'` pour « Vide »).
 
 > Les libellés du menu (« Champs », « Grouper par », « Exporter »...) sont ceux de jquery-organizer et ne sont pas localisables via `JQTL_I18N`.
@@ -236,7 +236,7 @@ jquery-timeline {
 | Famille | Variables `--jqt-timeline-*` |
 | --- | --- |
 | Surface, texte | `bg`, `text-color`, `text-secondary-color`, `text-muted-color`, `font-size` |
-| Bordures, grille | `border-color`, `grid-color` |
+| Bordures, grille | `border-color`, `grid-color`, `border-radius` (6px par défaut) |
 | Items | `item-bg`, `item-color`, `item-border-color`, `background-item-bg`, `selected-border-color`, `selected-ring-color` |
 | Erreurs, en cours | `error-color`, `warning-color`, `in-progress-stripe` |
 | Temps | `custom-time-color`, `current-time-color` |

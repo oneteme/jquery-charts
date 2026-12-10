@@ -1,5 +1,25 @@
+<div class="jqt-timeline-layout">
+  <div class="jqt-timeline-filters" role="region" [attr.aria-label]="i18n.filtersLabel" [class.is-collapsed]="!filtersVisible" *ngIf="showFilters">
+    <slice-panel
+      [sliceConfigs]="filterSlices.configs"
+      [columns]="filterSlices.columns"
+      [data]="filterPanelData"
+      [showCounts]="showFilterCounts"
+      [collapsedByDefault]="filtersCollapsed"
+      [alwaysShow]="true"
+      [presetKeys]="presetKeys"
+      (activeKeysChange)="onFilterSelectionChange($event)"
+      (collapsedChange)="onFilterPanelCollapse($event)">
+    </slice-panel>
+  </div>
+  <div class="jqt-timeline-shell">
 <div class="jqt-timeline-toolbar" *ngIf="showToolbar">
   <div class="jqt-timeline-toolbar-left">
+    <button *ngIf="showFilterExpandBtn" type="button" class="jqt-timeline-filter-expand-btn" [title]="i18n.expandFilterTitle" [attr.aria-label]="i18n.expandFilterTitle" (click)="expandFilterPanel()">
+      <svg class="jqt-timeline-filter-expand-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M3 4h14l-5.5 6.5V16l-3 1.5v-7L3 4z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+    </button>
     <div class="jqt-timeline-search" role="search" *ngIf="showSearchBar">
       <svg class="jqt-timeline-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
@@ -29,23 +49,10 @@
     </timeline-organizer-button>
   </div>
 </div>
-<div class="jqt-timeline-layout" [class.has-filters]="showFilters" [class.filters-collapsed]="filtersCollapsed">
-  <div class="jqt-timeline-filters" role="region" [attr.aria-label]="i18n.filtersLabel" *ngIf="showFilters">
-    <slice-panel
-      [sliceConfigs]="filterSlices.configs"
-      [columns]="filterSlices.columns"
-      [data]="filterPanelData"
-      [showCounts]="showFilterCounts"
-      [collapsedByDefault]="filtersCollapsed"
-      [alwaysShow]="true"
-      [presetKeys]="presetKeys"
-      (activeKeysChange)="onFilterSelectionChange($event)"
-      (collapsedChange)="onFilterPanelCollapse($event)">
-    </slice-panel>
-  </div>
   <div class="jqt-timeline-main">
     <div class="jqt-timeline-empty" role="status" *ngIf="emptyMessage as message">{{ message }}</div>
     <div class="jqt-timeline-status" role="status" *ngIf="statusMessage">{{ statusMessage }}</div>
     <div #host class="jqt-timeline-host"></div>
+  </div>
   </div>
 </div>
