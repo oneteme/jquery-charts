@@ -54,6 +54,21 @@ describe('organizer-utils', () => {
       expect(buildYFields([])).toEqual([]);
     });
 
+    it('transmet les séries rattachées à l\'indicateur ou au groupe, sans les ajouter si absentes', () => {
+      const pending = { id: 'pending', label: 'En cours' };
+      const fields = buildYFields([
+        { id: 'count', label: 'Opérations', series: [pending] },
+        { id: 'avg', label: 'Moyenne', group: 'latency', series: [pending] },
+        { id: 'max', label: 'Max', group: 'latency' },
+        { id: 'size', label: 'Taille' },
+      ]);
+
+      expect(fields[0].series).toEqual([pending]);
+      expect(fields[1].aggregates?.[0].series).toEqual([pending]);
+      expect(fields[1].aggregates?.[1].series).toBeUndefined();
+      expect(fields[2].series).toBeUndefined();
+    });
+
     it('propage le drapeau multi sur le champ parent d\'un groupe', () => {
       const fields = buildYFields([
         { id: 'avg', label: 'Moyenne', group: 'latency', multi: true },
@@ -81,6 +96,16 @@ describe('organizer-utils', () => {
       ]);
 
       expect(fields.find(f => f.id === 'latency')?.multi).toBeUndefined();
+    });
+
+    it('un indicateur multi de premier niveau reste un champ multi à lui seul', () => {
+      const fields = buildYFields([
+        { id: 'traceCount', label: 'Traces', multi: true },
+        { id: 'pending', label: 'En attente' },
+      ]);
+
+      expect(fields.find(f => f.id === 'traceCount')?.multi).toBeTrue();
+      expect(fields.find(f => f.id === 'pending')?.multi).toBeUndefined();
     });
   });
 

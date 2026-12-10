@@ -3,7 +3,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { OrganizerButtonComponent } from './organizer-button.component';
 import { ORGANIZER_I18N } from '../organizer-i18n.token';
-import { OrganizerButtonEvent, OrganizerConfig, OrganizerSliceState, OrganizerState } from '../models';
+import { OrganizerButtonEvent, OrganizerConfig, OrganizerSliceState, OrganizerState, OrganizerYField } from '../models';
 
 const baseConfig = (): OrganizerConfig => ({
   fields: [
@@ -136,9 +136,17 @@ describe('OrganizerButtonComponent', () => {
       series: [{ id: 'traceCount', label: 'Finalisées' }, { id: 'pending', label: 'En cours' }],
     });
 
-    it('un graphique avec seulement des séries affiche le menu Champs', () => {
+    it('sans X ni Y, les séries seules n\'ouvrent pas le menu Champs', () => {
       const { component } = setup(seriesConfig());
-      expect(component.hasChartFields()).toBeTrue();
+      expect(component.hasChartFields()).toBeFalse();
+    });
+
+    it('un Y n\'ouvre un sous-menu de séries qu\'à partir de deux séries rattachées', () => {
+      const { component } = setup(seriesConfig());
+      const two: OrganizerYField = { id: 'count', label: 'Opérations', series: [{ id: 'traceCount', label: 'Finalisées' }, { id: 'pending', label: 'En cours' }] };
+      const one: OrganizerYField = { id: 'size', label: 'Taille', series: [{ id: 'pending', label: 'En cours' }] };
+      expect(component.hasYSeriesMenu(two)).toBeTrue();
+      expect(component.hasYSeriesMenu(one)).toBeFalse();
     });
 
     it('onSeriesToggle conserve l\'ordre de la configuration et ne recharge pas', () => {

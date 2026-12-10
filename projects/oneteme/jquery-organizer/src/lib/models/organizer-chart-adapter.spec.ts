@@ -115,14 +115,49 @@ describe('organizer-chart-adapter', () => {
       expect(organizer.slices?.find(s => s.id === 'ok')).toEqual(jasmine.objectContaining({ iconSvg: '<svg></svg>' }));
     });
 
-    it('marque les séries masquées sans les retirer de la sélection', () => {
+    it('rattache les séries à leur indicateur, sans bloc de séries à plat', () => {
       const chart = makeChart();
-      chart.series = { optional: false, items: [item('up', '↑', { selected: true }), item('down', '↓', { selected: true, hidden: true })] };
+      chart.series = { optional: false, items: [item('up', '↑'), item('down', '↓')] };
+      getIndicatorItems(chart)[0].series = ['up', 'down'];
       const organizer = chartConfigToOrganizer(chart);
 
-      expect(organizer.series?.find(s => s.id === 'down')?.hidden).toBeTrue();
-      expect(organizer.series?.find(s => s.id === 'up')?.hidden).toBeUndefined();
-      expect(chartConfigToState(chart).selectedSeries).toEqual(['up', 'down']);
+      expect(organizer.yFields?.[0].series?.map(s => s.id)).toEqual(['up', 'down']);
+      expect(organizer.yFields?.[1].aggregates?.every(a => !a.series)).toBeTrue();
+      expect(organizer.series?.map(s => s.id)).toEqual(['up', 'down']);
+    });
+
+    it('garde une série non rattachée tracée selon sa configuration, sans la proposer dans l\'Axe Y', () => {
+      const chart = makeChart();
+      chart.series = { optional: false, items: [item('elapsedtime', '', { selected: true })] };
+      const organizer = chartConfigToOrganizer(chart);
+      buildOrganizerChartBinding(chart);
+
+      expect(organizer.yFields?.some(f => !!f.series?.length)).toBeFalse();
+      expect(selected(chart.series.items)).toEqual(['elapsedtime']);
+    });
+
+    it('un indicateur à deux séries n\'applique que les séries cochées', () => {
+      const chart = makeChart();
+      chart.series = { optional: false, items: [item('up', '↑', { selected: true }), item('down', '↓', { selected: true })] };
+      getIndicatorItems(chart)[0].series = ['up', 'down'];
+
+      handleOrganizerChartEvent(event('seriesToggled', { selectedSeries: ['up'] }), chart, undefined);
+      expect(selected(chart.series.items)).toEqual(['up']);
+    });
+
+    it('conserve la sélection des séries d\'un indicateur inactif quand on change d\'Y', () => {
+      const chart = makeChart();
+      chart.series = { optional: false, items: [item('up', '↑'), item('down', '↓')] };
+      getIndicatorItems(chart)[0].series = ['up', 'down'];
+
+      const away = handleOrganizerChartEvent(event('ySelected', {
+        selectedX: 'day', selectedY: 'latency', selectedYAggregate: 'max', selectedSeries: ['down'],
+      }), chart, undefined);
+      expect(away.binding.state.selectedSeries).toEqual(['down']);
+      expect(selected(chart.series.items)).toEqual([]);
+
+      handleOrganizerChartEvent(event('ySelected', { selectedX: 'day', selectedY: 'count', selectedSeries: ['down'] }), chart, undefined);
+      expect(selected(chart.series.items)).toEqual(['down']);
     });
   });
 
@@ -378,6 +413,21 @@ describe('organizer-chart-adapter', () => {
       getIndicatorItems(chart).forEach(i => i.selected = i.key === 'avg');
       expect(chartConfigToState(chart).selectedYAggregates).toBeUndefined();
     });
+
+    it('indicateurs multi de premier niveau : chacun s\'active sans menu parent', () => {
+      const chart = makeChart();
+      chart.indicators!.items = [
+        item('traceCount', 'Traces', { multi: true, selected: true }),
+        item('pending', 'En attente', { multi: true }),
+      ];
+      expect(chartConfigToState(chart).selectedYAggregates).toEqual({ traceCount: 'traceCount' });
+
+      applyOrganizerEventToChart(event('ySelected', {
+        selectedX: 'day', selectedY: 'traceCount', selectedYAggregate: 'traceCount',
+        selectedYAggregates: { traceCount: 'traceCount', pending: 'pending' },
+      }), chart);
+      expect(selected(getIndicatorItems(chart))).toEqual(['traceCount', 'pending']);
+    });
   });
 
   describe('handleOrganizerChartEvent', () => {
@@ -391,6 +441,7 @@ describe('organizer-chart-adapter', () => {
 
     it('seriesToggled : applique la sélection des séries sans recharger', () => {
       const chart = makeChart();
+      chart.indicators!.items[0].series = ['traceCount', 'pending'];
       chart.series = {
         optional: false,
         items: [item('traceCount', 'Finalisées', { selected: true }), item('pending', 'En cours', { selected: true })],

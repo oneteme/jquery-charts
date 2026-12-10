@@ -1,4 +1,4 @@
-import { OrganizerConfig, OrganizerState, OrganizerSubmenu, OrganizerTemplate, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField, OrganizerYField } from './organizer-config.interface';
+import { OrganizerConfig, OrganizerSeriesField, OrganizerState, OrganizerSubmenu, OrganizerTemplate, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField, OrganizerYField } from './organizer-config.interface';
 
 type OrganizerStateConfig = Pick<OrganizerConfig, 'xFields' | 'yFields' | 'groups' | 'slices' | 'templates' | 'chartTypes' | 'series'>;
 
@@ -48,6 +48,7 @@ export interface OrganizerYIndicator {
   group?: string;
   hidden?: boolean;
   multi?: boolean;
+  series?: OrganizerSeriesField[];
 }
 
 export function buildYFields(indicators: OrganizerYIndicator[]): OrganizerYField[] {
@@ -55,6 +56,7 @@ export function buildYFields(indicators: OrganizerYIndicator[]): OrganizerYField
   const map = new Map<string, OrganizerYField>();
 
   for (const indicator of indicators) {
+    const series = indicator.series?.length ? { series: indicator.series } : {};
     const groupKey = indicator.group;
     if (groupKey) {
       if (!map.has(groupKey)) {
@@ -63,7 +65,7 @@ export function buildYFields(indicators: OrganizerYIndicator[]): OrganizerYField
       }
       const parent = map.get(groupKey);
       if (parent?.aggregates) {
-        parent.aggregates.push({ id: indicator.id, label: indicator.label });
+        parent.aggregates.push({ id: indicator.id, label: indicator.label, ...series });
       }
       // Un seul indicateur `multi` suffit à rendre tout le groupe activable avec les autres.
       if (indicator.multi && parent) {
@@ -71,7 +73,13 @@ export function buildYFields(indicators: OrganizerYIndicator[]): OrganizerYField
       }
     } else {
       ordered.push(indicator.id);
-      map.set(indicator.id, { id: indicator.id, label: indicator.label, ...(indicator.hidden ? { hidden: true } : {}) });
+      map.set(indicator.id, {
+        id: indicator.id,
+        label: indicator.label,
+        ...(indicator.hidden ? { hidden: true } : {}),
+        ...(indicator.multi ? { multi: true } : {}),
+        ...series
+      });
     }
   }
 
@@ -266,7 +274,12 @@ function normalizeYSelection(
   };
 }
 
-/** Ne conserve que les champs `multi` existants, avec un agrégat valide ; `undefined` si aucun n'est actif. */
+/** Valeurs possibles d'un champ `multi` : ses agrégats, ou son propre id s'il n'en a pas. */
+export function multiYValues(field: OrganizerYField): string[] {
+  return field.aggregates ? field.aggregates.map(aggregate => aggregate.id) : [field.id];
+}
+
+/** Ne conserve que les champs `multi` existants, avec une valeur valide ; `undefined` si aucun n'est actif. */
 export function normalizeMultiYSelections(
   selectedYAggregates: Record<string, string> | undefined,
   yFields: OrganizerYField[] | undefined
@@ -275,7 +288,7 @@ export function normalizeMultiYSelections(
   const resolved: Record<string, string> = {};
   for (const field of yFields ?? []) {
     const aggregateId = selectedYAggregates[field.id];
-    if (field.multi && field.aggregates?.some(aggregate => aggregate.id === aggregateId)) {
+    if (field.multi && multiYValues(field).includes(aggregateId)) {
       resolved[field.id] = aggregateId;
     }
   }

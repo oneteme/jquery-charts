@@ -37,26 +37,27 @@ export interface OrganizerXField {
   submenu?: OrganizerSubmenu;
 }
 
-export interface OrganizerSeriesField extends OrganizerViewField {
-  /** Série absente du menu Champs ; elle reste tracée et sélectionnée. */
-  hidden?: boolean;
-}
+export type OrganizerSeriesField = OrganizerViewField;
 
 export interface OrganizerYAggregate {
   id: string;
   label: string;
+  /** Séries rattachées à cet agrégat ; à partir de deux, elles s'affichent en cases à cocher dans son menu. */
+  series?: OrganizerSeriesField[];
 }
 
 export interface OrganizerYField {
   id: string;
   label: string;
   aggregates?: OrganizerYAggregate[];
+  /** Séries rattachées à un champ sans agrégats ; à partir de deux, elles s'affichent en cases à cocher dans son menu. */
+  series?: OrganizerSeriesField[];
   disabled?: boolean;
   /** Entrée non proposée dans le menu Axe Y ; elle reste la sélection courante. */
   hidden?: boolean;
   /**
-   * Champ activable indépendamment des autres : plusieurs champs multi peuvent être actifs à la fois, chacun avec
-   * un seul agrégat (`OrganizerState.selectedYAggregates`).
+   * Champ activable indépendamment des autres : plusieurs champs multi peuvent être actifs à la fois. Avec agrégats,
+   * chaque champ n'en garde qu'un (`OrganizerState.selectedYAggregates`) ; sans agrégats, il s'active en un clic.
    */
   multi?: boolean;
 }
@@ -134,7 +135,7 @@ export interface OrganizerActionsConfig {
 
 export interface OrganizerConfig {
   fields?: OrganizerViewField[];
-  /** Séries tracées du graphique, en multi-sélection dans le menu Champs (mode chart). */
+  /** Séries tracées du graphique, rattachées aux indicateurs Axe Y (cf. `OrganizerYField.series`). */
   series?: OrganizerSeriesField[];
   xFields?: OrganizerXField[];
   yFields?: OrganizerYField[];

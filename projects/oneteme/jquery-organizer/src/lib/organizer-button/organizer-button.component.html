@@ -260,13 +260,13 @@
 
     <mat-divider *ngIf="config.xFields?.length && config.yFields?.length" class="organizer-champs-divider"></mat-divider>
 
-    <!-- Bloc Y (les séries, cases à cocher, y figurent aussi ; le menu reste ouvert) -->
-    <div class="organizer-champs-block" *ngIf="config.yFields?.length || hasSeries()">
-      <span class="organizer-champs-block-title" *ngIf="config.yFields?.length">{{ i18n.axisY }}</span>
+    <!-- Bloc Y : chaque indicateur (ou groupe) porte ses séries, en sous-menu à partir de deux -->
+    <div class="organizer-champs-block" *ngIf="config.yFields?.length">
+      <span class="organizer-champs-block-title">{{ i18n.axisY }}</span>
       <ng-container *ngFor="let yField of config.yFields">
 
         <!-- Y simple (Count ou métrique directe) -->
-        <button *ngIf="!yField.hidden && !yField.aggregates?.length"
+        <button *ngIf="!yField.hidden && !yField.aggregates?.length && !hasYSeriesMenu(yField)"
           type="button" class="organizer-submenu-item"
           role="menuitemradio"
           [attr.aria-checked]="isYActive(yField.id)"
@@ -277,8 +277,8 @@
           {{ yField.label }}
         </button>
 
-        <!-- Y avec agrégats → sous-menu -->
-        <button *ngIf="!yField.hidden && yField.aggregates?.length"
+        <!-- Y avec agrégats ou séries → sous-menu -->
+        <button *ngIf="!yField.hidden && (yField.aggregates?.length || hasYSeriesMenu(yField))"
           type="button" class="organizer-submenu-item organizer-submenu-item--has-children"
           role="menuitem"
           [class.active]="isYActive(yField.id)"
@@ -291,19 +291,6 @@
           <mat-icon class="organizer-submenu-arrow">chevron_right</mat-icon>
         </button>
 
-      </ng-container>
-      <ng-container *ngFor="let series of config.series">
-        <button *ngIf="!series.hidden"
-          type="button" class="organizer-submenu-item"
-          role="menuitemcheckbox"
-          [attr.aria-checked]="isSeriesSelected(series.id)"
-          [class.active]="isSeriesSelected(series.id)"
-          [disabled]="series.disabled"
-          (mousedown)="$event.stopPropagation()"
-          (click)="$event.stopPropagation(); onSeriesToggle(series.id, !isSeriesSelected(series.id))">
-          <span class="organizer-submenu-check" aria-hidden="true">{{ isSeriesSelected(series.id) ? '✓' : '' }}</span>
-          {{ series.label }}
-        </button>
       </ng-container>
     </div>
 
@@ -357,7 +344,7 @@
          (mousedown)="$event.stopPropagation()"
          (click)="$event.stopPropagation()">
       <button type="button" class="organizer-submenu-item"
-        *ngIf="yField.multi"
+        *ngIf="isYFieldEntry(yField)"
         role="menuitemcheckbox"
         [attr.aria-checked]="isYActive(yField.id)"
         [class.active]="isYActive(yField.id)"
@@ -365,7 +352,7 @@
         <span class="organizer-submenu-check" aria-hidden="true">{{ isYActive(yField.id) ? '✓' : '' }}</span>
         {{ i18n.showYField }}
       </button>
-      <mat-divider *ngIf="yField.multi"></mat-divider>
+      <mat-divider *ngIf="isYFieldEntry(yField) && yField.aggregates?.length"></mat-divider>
       <button type="button" class="organizer-submenu-item"
         role="menuitemradio"
         *ngFor="let agg of yField.aggregates"
@@ -375,6 +362,19 @@
         <span class="organizer-submenu-check" aria-hidden="true">{{ isYAggregateActive(yField.id, agg.id) ? '✓' : '' }}</span>
         {{ agg.label }}
       </button>
+      <ng-container *ngIf="hasYSeriesMenu(yField)">
+        <mat-divider></mat-divider>
+        <button type="button" class="organizer-submenu-item"
+          role="menuitemcheckbox"
+          *ngFor="let series of yScopeSeries(yField)"
+          [attr.aria-checked]="isSeriesSelected(series.id)"
+          [class.active]="isSeriesSelected(series.id)"
+          [disabled]="series.disabled"
+          (click)="onSeriesToggle(series.id, !isSeriesSelected(series.id))">
+          <span class="organizer-submenu-check" aria-hidden="true">{{ isSeriesSelected(series.id) ? '✓' : '' }}</span>
+          {{ series.label }}
+        </button>
+      </ng-container>
     </div>
   </ng-template>
 </mat-menu>

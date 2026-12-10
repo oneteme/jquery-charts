@@ -9,8 +9,8 @@ import { MatDividerModule } from '@angular/material/divider';
 import { Subject, Subscription, forkJoin, from, isObservable } from 'rxjs';
 import { defaultIfEmpty, take, takeUntil } from 'rxjs/operators';
 
-import { OrganizerChartType, OrganizerConfig, OrganizerButtonEvent, OrganizerSliceState, OrganizerState, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField, OrganizerYField } from '../models';
-import { createMenuEntriesMemo, normalizeOrganizerState, OrganizerMenuEntry, resolveMatchingTemplateId } from '../models/organizer-utils';
+import { OrganizerChartType, OrganizerConfig, OrganizerButtonEvent, OrganizerSeriesField, OrganizerSliceState, OrganizerState, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField, OrganizerYField } from '../models';
+import { createMenuEntriesMemo, multiYValues, normalizeOrganizerState, OrganizerMenuEntry, resolveMatchingTemplateId } from '../models/organizer-utils';
 import { buildCategoriesFromRows } from '../slice-panel/slice-categories';
 import { TemplateManager } from './template-manager.utility';
 import { ORGANIZER_I18N, OrganizerI18n, resolveOrganizerI18n } from '../organizer-i18n.token';
@@ -208,16 +208,16 @@ export class OrganizerButtonComponent implements OnDestroy {
     });
   }
 
-  /** Active ou désactive un champ `multi` (son premier agrégat à l'activation). Au moins un champ reste actif. */
+  /** Active ou désactive un champ `multi` (sa première valeur à l'activation). Au moins un champ reste actif. */
   private toggleMultiYField(field: OrganizerYField): void {
     const current = { ...this.state?.selectedYAggregates };
     if (current[field.id] !== undefined) {
       if (Object.keys(current).length <= 1) return;
       delete current[field.id];
     } else {
-      const first = field.aggregates?.[0];
+      const first = multiYValues(field)[0];
       if (!first) return;
-      current[field.id] = first.id;
+      current[field.id] = first;
     }
     this.emitMultiYSelections(current);
   }
@@ -227,7 +227,7 @@ export class OrganizerButtonComponent implements OnDestroy {
     const primary = this.config.yFields?.find(f => selectedYAggregates[f.id] !== undefined);
     this.emitChange('ySelected', {
       selectedY: primary?.id,
-      selectedYAggregate: primary ? selectedYAggregates[primary.id] : undefined,
+      selectedYAggregate: primary?.aggregates ? selectedYAggregates[primary.id] : undefined,
       selectedYAggregates,
     });
   }
@@ -593,12 +593,26 @@ export class OrganizerButtonComponent implements OnDestroy {
 
   hasChartFields(): boolean {
     return (this.config.xFields?.length ?? 0) > 0
-      || (this.config.yFields?.length ?? 0) > 0
-      || this.hasSeries();
+      || (this.config.yFields?.length ?? 0) > 0;
   }
 
-  hasSeries(): boolean {
-    return (this.config.series ?? []).some(s => !s.hidden);
+  /** Séries rattachées à l'indicateur : celles de l'agrégat actif, sinon du premier agrégat (ou du champ simple). */
+  yScopeSeries(yField: OrganizerYField): OrganizerSeriesField[] {
+    if (yField.aggregates?.length) {
+      const active = yField.aggregates.find(agg => this.isYAggregateActive(yField.id, agg.id));
+      return active?.series ?? yField.aggregates[0].series ?? [];
+    }
+    return yField.series ?? [];
+  }
+
+  /** Un sous-menu de séries n'apparaît qu'à partir de deux séries rattachées. */
+  hasYSeriesMenu(yField: OrganizerYField): boolean {
+    return this.yScopeSeries(yField).length > 1;
+  }
+
+  /** Entrée « Afficher ce champ » : pour un champ multi, ou un champ simple qui n'a pas d'agrégats. */
+  isYFieldEntry(yField: OrganizerYField): boolean {
+    return !!yField.multi || !yField.aggregates?.length;
   }
 
   isSeriesSelected(seriesId: string): boolean {
