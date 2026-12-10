@@ -37,6 +37,11 @@ export interface OrganizerXField {
   submenu?: OrganizerSubmenu;
 }
 
+export interface OrganizerSeriesField extends OrganizerViewField {
+  /** Série absente du menu Champs ; elle reste tracée et sélectionnée. */
+  hidden?: boolean;
+}
+
 export interface OrganizerYAggregate {
   id: string;
   label: string;
@@ -47,6 +52,13 @@ export interface OrganizerYField {
   label: string;
   aggregates?: OrganizerYAggregate[];
   disabled?: boolean;
+  /** Entrée non proposée dans le menu Axe Y ; elle reste la sélection courante. */
+  hidden?: boolean;
+  /**
+   * Champ activable indépendamment des autres : plusieurs champs multi peuvent être actifs à la fois, chacun avec
+   * un seul agrégat (`OrganizerState.selectedYAggregates`).
+   */
+  multi?: boolean;
 }
 
 /** Sous-menu regroupant plusieurs entrées de « Grouper par » ou « Filtrer par » (ex. « Statut » : Valeur, Tranche). */
@@ -122,6 +134,8 @@ export interface OrganizerActionsConfig {
 
 export interface OrganizerConfig {
   fields?: OrganizerViewField[];
+  /** Séries tracées du graphique, en multi-sélection dans le menu Champs (mode chart). */
+  series?: OrganizerSeriesField[];
   xFields?: OrganizerXField[];
   yFields?: OrganizerYField[];
   groups?: OrganizerViewGroup[];
@@ -184,6 +198,8 @@ export interface OrganizerState {
   viewMode?: 'chart' | 'table';
 
   visibleFields?: string[];
+  /** Séries tracées (multi-sélection) ; absent = toutes les séries de la config. */
+  selectedSeries?: string[];
 
   selectedChartType?: string;
 
@@ -192,6 +208,8 @@ export interface OrganizerState {
   selectedXOption?: string;
   selectedY?: string;
   selectedYAggregate?: string;
+  /** Champs Y `multi` actifs : clé = id du champ, valeur = id de l'agrégat choisi. Absent = aucun champ multi actif. */
+  selectedYAggregates?: Record<string, string>;
 
   selectedGroupBy?: string;
   /** Variante choisie pour « Grouper par » ; absent = première option. Indépendante de `selectedXOption`. */
@@ -205,7 +223,7 @@ export interface OrganizerState {
 }
 
 export interface OrganizerButtonEvent {
-  type: 'fieldToggled' | 'xSelected' | 'ySelected' | 'groupBySelected' | 'groupByOptionSelected' | 'stackToggled' | 'templateSelected' | 'sliceSelected' | 'sliceOptionSelected' | 'chartTypeSelected' | 'reset' | 'viewSwitched';
+  type: 'fieldToggled' | 'seriesToggled' | 'xSelected' | 'ySelected' | 'groupBySelected' | 'groupByOptionSelected' | 'stackToggled' | 'templateSelected' | 'sliceSelected' | 'sliceOptionSelected' | 'chartTypeSelected' | 'reset' | 'viewSwitched';
   state: OrganizerState;
   source?: 'user' | 'api';
   resolvedYUnit?: string | UnitConfig;

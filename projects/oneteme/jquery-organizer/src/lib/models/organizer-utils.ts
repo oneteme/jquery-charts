@@ -1,6 +1,6 @@
 import { OrganizerConfig, OrganizerState, OrganizerSubmenu, OrganizerTemplate, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField, OrganizerYField } from './organizer-config.interface';
 
-type OrganizerStateConfig = Pick<OrganizerConfig, 'xFields' | 'yFields' | 'groups' | 'slices' | 'templates' | 'chartTypes'>;
+type OrganizerStateConfig = Pick<OrganizerConfig, 'xFields' | 'yFields' | 'groups' | 'slices' | 'templates' | 'chartTypes' | 'series'>;
 
 /** Entrée de menu : soit une entrée simple (`item`), soit un sous-menu (`submenu`) regroupant `items`. */
 export interface OrganizerMenuEntry<T> {
@@ -46,6 +46,8 @@ export interface OrganizerYIndicator {
   id: string;
   label: string;
   group?: string;
+  hidden?: boolean;
+  multi?: boolean;
 }
 
 export function buildYFields(indicators: OrganizerYIndicator[]): OrganizerYField[] {
@@ -63,9 +65,13 @@ export function buildYFields(indicators: OrganizerYIndicator[]): OrganizerYField
       if (parent?.aggregates) {
         parent.aggregates.push({ id: indicator.id, label: indicator.label });
       }
+      // Un seul indicateur `multi` suffit à rendre tout le groupe activable avec les autres.
+      if (indicator.multi && parent) {
+        parent.multi = true;
+      }
     } else {
       ordered.push(indicator.id);
-      map.set(indicator.id, { id: indicator.id, label: indicator.label });
+      map.set(indicator.id, { id: indicator.id, label: indicator.label, ...(indicator.hidden ? { hidden: true } : {}) });
     }
   }
 
@@ -85,6 +91,7 @@ export function normalizeOrganizerState(
 ): OrganizerState {
   const base = state || {};
   const normalizedY = normalizeYSelection(base.selectedY, base.selectedYAggregate, config.yFields);
+  const selectedYAggregates = normalizeMultiYSelections(base.selectedYAggregates, config.yFields);
   const selectedX = hasOption(config.xFields, base.selectedX) ? base.selectedX : undefined;
   const selectedXOption = resolveXOption(config.xFields, selectedX, base.selectedXOption);
   const selectedChartType = hasOption(config.chartTypes, base.selectedChartType) ? base.selectedChartType : undefined;
@@ -92,6 +99,7 @@ export function normalizeOrganizerState(
   const selectedGroupByOption = resolveGroupByOption(config.groups, selectedGroupBy, base.selectedGroupByOption);
   const selectedSlices = (base.selectedSlices || []).filter(sliceId => hasOption(config.slices, sliceId));
   const selectedSliceOptions = resolveSliceOptions(config.slices, base.selectedSliceOptions);
+  const selectedSeries = base.selectedSeries?.filter(seriesId => hasOption(config.series, seriesId));
 
   const normalized: OrganizerState = {
     ...base,
@@ -100,10 +108,12 @@ export function normalizeOrganizerState(
     selectedXOption,
     selectedY: normalizedY.selectedY,
     selectedYAggregate: normalizedY.selectedYAggregate,
+    selectedYAggregates,
     selectedGroupBy,
     selectedGroupByOption,
     selectedSlices,
     selectedSliceOptions,
+    selectedSeries,
   };
 
   return {
@@ -123,10 +133,12 @@ export function normalizeTemplateToState(
   const nextState: OrganizerState = {
     viewMode: base.viewMode,
     visibleFields: base.visibleFields,
+    selectedSeries: base.selectedSeries,
     selectedChartType: base.selectedChartType,
     selectedX: hasOption(config.xFields, template.xField) ? template.xField : base.selectedX,
     selectedY: normalizedY.selectedY,
     selectedYAggregate: normalizedY.selectedYAggregate,
+    selectedYAggregates: base.selectedYAggregates,
     selectedGroupBy: hasOption(config.groups, template.groupBy) ? template.groupBy : base.selectedGroupBy,
     selectedSlices: (template.selectedSlices || []).filter(sliceId => hasOption(config.slices, sliceId)),
     stacked: base.stacked,
@@ -254,12 +266,35 @@ function normalizeYSelection(
   };
 }
 
+/** Ne conserve que les champs `multi` existants, avec un agrégat valide ; `undefined` si aucun n'est actif. */
+export function normalizeMultiYSelections(
+  selectedYAggregates: Record<string, string> | undefined,
+  yFields: OrganizerYField[] | undefined
+): Record<string, string> | undefined {
+  if (!selectedYAggregates) return undefined;
+  const resolved: Record<string, string> = {};
+  for (const field of yFields ?? []) {
+    const aggregateId = selectedYAggregates[field.id];
+    if (field.multi && field.aggregates?.some(aggregate => aggregate.id === aggregateId)) {
+      resolved[field.id] = aggregateId;
+    }
+  }
+  return Object.keys(resolved).length ? resolved : undefined;
+}
+
 function sameOrganizerState(left: OrganizerState, right: OrganizerState): boolean {
   return left.selectedX === right.selectedX
     && left.selectedY === right.selectedY
     && left.selectedYAggregate === right.selectedYAggregate
     && left.selectedGroupBy === right.selectedGroupBy
+    && sameYAggregates(left.selectedYAggregates, right.selectedYAggregates)
     && sameSlices(left.selectedSlices || [], right.selectedSlices || []);
+}
+
+function sameYAggregates(left: Record<string, string> | undefined, right: Record<string, string> | undefined): boolean {
+  const leftKeys = Object.keys(left ?? {});
+  return leftKeys.length === Object.keys(right ?? {}).length
+    && leftKeys.every(key => left![key] === right?.[key]);
 }
 
 export function sameSlices(left: string[], right: string[]): boolean {

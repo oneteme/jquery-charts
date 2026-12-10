@@ -1,9 +1,9 @@
 import { OrganizerButtonEvent, OrganizerConfig, OrganizerIconFontSet, OrganizerState, OrganizerSubmenu, OrganizerUnifiedState, OrganizerViewSlice, OrganizerXField, OrganizerXOption } from './organizer-config.interface';
 import { buildYFields, normalizeOrganizerState, resolveYKey, sameSlices } from './organizer-utils';
 import { UnitConfig } from '@oneteme/jquery-core';
-import { OrganizerChartConfig, getGroupItems, getIndicatorItems, getFilterItems, getStackItems } from './organizer-chart-config';
+import { OrganizerChartConfig, getGroupItems, getIndicatorItems, getFilterItems, getStackItems, getSeriesItems } from './organizer-chart-config';
 
-export { OrganizerChartConfig, getGroupItems, getIndicatorItems, getFilterItems, getStackItems } from './organizer-chart-config';
+export { OrganizerChartConfig, getGroupItems, getIndicatorItems, getFilterItems, getStackItems, getSeriesItems } from './organizer-chart-config';
 
 interface OrganizerIconFields {
   icon?: string;
@@ -23,6 +23,10 @@ export interface OrganizerChartItem {
     buildColor?: (value?: string) => string;
   };
   group?: string;
+  /** Indicateur absent du menu Axe Y (ex. indicateur unique du graphique) ; il reste celui tracé. */
+  hidden?: boolean;
+  /** Indicateur d'un groupe Axe Y activable avec les autres groupes `multi` (un agrégat par groupe, cf. `OrganizerState.selectedYAggregates`). */
+  multi?: boolean;
   /** Pile portée par l'indicateur seul : appliquée aux séries, absente de l'axe X et de « Grouper par ». */
   implicit?: boolean;
   /**
@@ -99,7 +103,7 @@ export function chartConfigToOrganizer(
     });
 
   const yFields = buildYFields(
-    indicators.map(i => ({ id: i.key, label: i.menu.label || i.key, group: i.group }))
+    indicators.map(i => ({ id: i.key, label: i.menu.label || i.key, group: i.group, hidden: i.hidden, multi: i.multi }))
   );
 
   const stackItems = getStackItems(activeIndicator).filter((s: OrganizerChartItem) => !_isSynthetic(s));
@@ -128,6 +132,7 @@ export function chartConfigToOrganizer(
     xFields: menuFields,
     yFields,
     groups: menuFields,
+    series: getSeriesItems(chartConfig).map(s => ({ id: s.key, label: s.menu.label || s.key, ...(s.hidden ? { hidden: true } : {}), ...iconFields(s.menu) })),
     slices: getFilterItems(chartConfig).map(f => {
       const sliceOptions = resolveXOptions?.(f.key);
       return {
@@ -162,13 +167,21 @@ export function chartConfigToState(chartConfig: OrganizerChartConfig | null | un
   const activeGroup = getGroupItems(chartConfig).find(g => g.selected);
   const activeSlices = getFilterItems(chartConfig).filter(f => f.selected);
   const indicatorGroup = activeIndicator?.group;
+  const selectedYAggregates: Record<string, string> = {};
+  for (const indicator of indicators) {
+    if (indicator.selected && indicator.group && isMultiGroup(indicators, indicator.group)) {
+      selectedYAggregates[indicator.group] = indicator.key;
+    }
+  }
 
   const state = {
     selectedX: activeGroup?.key,
     selectedY: indicatorGroup ?? activeIndicator?.key,
     selectedYAggregate: indicatorGroup ? activeIndicator?.key : undefined,
+    selectedYAggregates: Object.keys(selectedYAggregates).length ? selectedYAggregates : undefined,
     selectedGroupBy: activeStack?.key,
     selectedSlices: activeSlices.map(f => f.key),
+    selectedSeries: chartConfig.series ? getSeriesItems(chartConfig).filter(s => s.selected).map(s => s.key) : undefined,
     stacked: chartConfig.stacked,
   };
   const organizerConfig = chartConfigToOrganizer(chartConfig);
@@ -212,13 +225,16 @@ export function applyOrganizerEventToChart(
   const state = event.state;
   _cleanSynthetics(chartConfig);
   if (state.selectedX !== undefined) _applyXSelection(state.selectedX, chartConfig);
-  if (state.selectedY !== undefined) _applyYSelection(state.selectedY, state.selectedYAggregate, chartConfig);
+  if (state.selectedY !== undefined || state.selectedYAggregates !== undefined) {
+    _applyYSelection(state.selectedY, state.selectedYAggregate, state.selectedYAggregates, chartConfig);
+  }
   const effectiveGroupBy = state.selectedGroupBy !== state.selectedX ? state.selectedGroupBy : undefined;
   // Un changement d'axe Y sans empilement explicite conserve la pile mémorisée de l'indicateur (restaurée à son retour).
   if (effectiveGroupBy !== undefined || event.type !== 'ySelected') {
     _applyGroupBySelection(effectiveGroupBy, chartConfig, options.resolveSliceDisplay);
   }
   if (state.selectedSlices !== undefined) _applySliceSelection(state.selectedSlices, chartConfig);
+  if (state.selectedSeries !== undefined) _applySeriesSelection(state.selectedSeries, chartConfig);
   if (state.stacked !== undefined) chartConfig.stacked = state.stacked;
   event.resolvedYUnit = resolveYUnit(chartConfig, event.state.selectedY, event.state.selectedYAggregate);
 }
@@ -240,6 +256,17 @@ export function handleOrganizerChartEvent(
   }
 
   applyOrganizerEventToChart(event, chartConfig, options);
+
+  // Les séries sont toutes chargées : changer leur sélection ne demande aucun rechargement.
+  if (event.type === 'seriesToggled') {
+    return {
+      binding: {
+        config: chartConfigToOrganizer(chartConfig, options),
+        state: { ...event.state }
+      },
+      shouldRefetch: false
+    };
+  }
 
   if (event.type === 'ySelected' || event.type === 'templateSelected') {
     const binding = buildOrganizerChartBinding(chartConfig, options);
@@ -348,9 +375,24 @@ function _applyXSelection(selectedX: string, chartConfig: OrganizerChartConfig):
   }
 }
 
-function _applyYSelection(selectedY: string, selectedYAggregate: string | undefined, chartConfig: OrganizerChartConfig): void {
+function _applyYSelection(
+  selectedY: string | undefined,
+  selectedYAggregate: string | undefined,
+  selectedYAggregates: Record<string, string> | undefined,
+  chartConfig: OrganizerChartConfig
+): void {
   const actualKey = resolveYKey(selectedY, selectedYAggregate);
-  getIndicatorItems(chartConfig).forEach(i => { i.selected = i.key === actualKey; });
+  const indicators = getIndicatorItems(chartConfig);
+  indicators.forEach(i => {
+    i.selected = i.group && isMultiGroup(indicators, i.group)
+      ? selectedYAggregates?.[i.group] === i.key
+      : i.key === actualKey;
+  });
+}
+
+/** Un groupe Axe Y est `multi` dès que l'un de ses indicateurs l'est : l'opt-in se fait dans la config, jamais par défaut. */
+function isMultiGroup(indicators: OrganizerChartItem[], group: string): boolean {
+  return indicators.some(i => i.group === group && i.multi);
 }
 
 /** Libellé d'une valeur d'empilement : formaté si un formateur est résolu pour la clé du groupe, sinon brut. */
@@ -368,7 +410,26 @@ function _applyGroupBySelection(
   chartConfig: OrganizerChartConfig,
   resolveSliceDisplay: OrganizerChartBridgeOptions['resolveSliceDisplay']
 ): void {
-  const activeIndicator = getIndicatorItems(chartConfig).find(i => i.selected);
+  for (const target of _groupByTargets(chartConfig)) {
+    _applyGroupByToIndicator(effectiveGroupBy, target, chartConfig, resolveSliceDisplay);
+  }
+}
+
+/** Indicateurs recevant le regroupement : tous les `multi` sélectionnés, sinon l'indicateur sélectionné. */
+function _groupByTargets(chartConfig: OrganizerChartConfig): OrganizerChartItem[] {
+  const indicators = getIndicatorItems(chartConfig);
+  const multiSelected = indicators.filter(i => i.selected && i.group && isMultiGroup(indicators, i.group));
+  if (multiSelected.length) return multiSelected;
+  const active = indicators.find(i => i.selected);
+  return active ? [active] : [];
+}
+
+function _applyGroupByToIndicator(
+  effectiveGroupBy: string | undefined,
+  activeIndicator: OrganizerChartItem,
+  chartConfig: OrganizerChartConfig,
+  resolveSliceDisplay: OrganizerChartBridgeOptions['resolveSliceDisplay']
+): void {
   const stackItems: OrganizerChartItem[] = getStackItems(activeIndicator);
   if (effectiveGroupBy === undefined) {
     stackItems.forEach(s => { s.selected = !!s.implicit; });
@@ -380,7 +441,7 @@ function _applyGroupBySelection(
     return;
   }
   const groupItem = getGroupItems(chartConfig).find(g => g.key === effectiveGroupBy);
-  if (groupItem && activeIndicator) {
+  if (groupItem) {
     stackItems.forEach(s => { s.selected = false; });
     if (!activeIndicator.extra) {
       activeIndicator.extra = { stacks: { optional: true, items: [] } };
@@ -405,5 +466,9 @@ function _applyGroupBySelection(
 
 function _applySliceSelection(selectedSlices: string[], chartConfig: OrganizerChartConfig): void {
   getFilterItems(chartConfig).forEach(f => { f.selected = selectedSlices.includes(f.key); });
+}
+
+function _applySeriesSelection(selectedSeries: string[], chartConfig: OrganizerChartConfig): void {
+  getSeriesItems(chartConfig).forEach(s => { s.selected = selectedSeries.includes(s.key); });
 }
 

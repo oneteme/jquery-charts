@@ -114,6 +114,16 @@ describe('organizer-chart-adapter', () => {
         .toEqual({ id: 'statut', label: 'Statut', icon: 'task_alt', iconFontSet: 'material-symbols-outlined' });
       expect(organizer.slices?.find(s => s.id === 'ok')).toEqual(jasmine.objectContaining({ iconSvg: '<svg></svg>' }));
     });
+
+    it('marque les séries masquées sans les retirer de la sélection', () => {
+      const chart = makeChart();
+      chart.series = { optional: false, items: [item('up', '↑', { selected: true }), item('down', '↓', { selected: true, hidden: true })] };
+      const organizer = chartConfigToOrganizer(chart);
+
+      expect(organizer.series?.find(s => s.id === 'down')?.hidden).toBeTrue();
+      expect(organizer.series?.find(s => s.id === 'up')?.hidden).toBeUndefined();
+      expect(chartConfigToState(chart).selectedSeries).toEqual(['up', 'down']);
+    });
   });
 
   describe('sous-menus', () => {
@@ -316,6 +326,60 @@ describe('organizer-chart-adapter', () => {
     });
   });
 
+  describe('Y multi (un agrégat par groupe actif)', () => {
+    const multiChart = (): OrganizerChartConfig => {
+      const chart = makeChart();
+      getIndicatorItems(chart).forEach(i => i.selected = i.key === 'avg');
+      chart.indicators!.items[1].multi = true;
+      chart.indicators!.items[2].multi = true;
+      chart.indicators!.items.push(item('rps', 'RPS', { group: 'throughput', multi: true, selected: true }));
+      return chart;
+    };
+
+    it('reflète chaque groupe multi actif dans selectedYAggregates', () => {
+      expect(chartConfigToState(multiChart()).selectedYAggregates).toEqual({ latency: 'avg', throughput: 'rps' });
+    });
+
+    it('applique un agrégat par groupe multi, les autres indicateurs restent désactivés', () => {
+      const chart = multiChart();
+      applyOrganizerEventToChart(event('ySelected', {
+        selectedX: 'day', selectedY: 'latency', selectedYAggregate: 'max',
+        selectedYAggregates: { latency: 'max', throughput: 'rps' },
+      }), chart);
+      expect(selected(getIndicatorItems(chart))).toEqual(['max', 'rps']);
+    });
+
+    it('retirer un groupe multi le désactive sans toucher aux autres', () => {
+      const chart = multiChart();
+      applyOrganizerEventToChart(event('ySelected', { selectedX: 'day', selectedYAggregates: { throughput: 'rps' } }), chart);
+      expect(selected(getIndicatorItems(chart))).toEqual(['rps']);
+    });
+
+    it('une sélection simple désactive tous les groupes multi', () => {
+      const chart = multiChart();
+      applyOrganizerEventToChart(event('ySelected', { selectedX: 'day', selectedY: 'count', selectedYAggregate: undefined }), chart);
+      expect(selected(getIndicatorItems(chart))).toEqual(['count']);
+    });
+
+    it('un indicateur multi isolé suffit à activer le mode pour son groupe', () => {
+      const chart = makeChart();
+      getIndicatorItems(chart).forEach(i => i.selected = i.key === 'avg');
+      chart.indicators!.items[1].multi = true;
+      expect(chartConfigToState(chart).selectedYAggregates).toEqual({ latency: 'avg' });
+
+      applyOrganizerEventToChart(event('ySelected', {
+        selectedX: 'day', selectedY: 'latency', selectedYAggregate: 'max', selectedYAggregates: { latency: 'max' },
+      }), chart);
+      expect(selected(getIndicatorItems(chart))).toEqual(['max']);
+    });
+
+    it('sans indicateur multi, aucune multi-sélection n\'est exposée', () => {
+      const chart = makeChart();
+      getIndicatorItems(chart).forEach(i => i.selected = i.key === 'avg');
+      expect(chartConfigToState(chart).selectedYAggregates).toBeUndefined();
+    });
+  });
+
   describe('handleOrganizerChartEvent', () => {
     it('viewSwitched : reconstruit la config sans recharger les données', () => {
       const chart = makeChart();
@@ -323,6 +387,18 @@ describe('organizer-chart-adapter', () => {
       expect(result.shouldRefetch).toBeFalse();
       expect(result.binding.state.viewMode).toBe('table');
       expect(result.binding.config.xFields?.length).toBeGreaterThan(0);
+    });
+
+    it('seriesToggled : applique la sélection des séries sans recharger', () => {
+      const chart = makeChart();
+      chart.series = {
+        optional: false,
+        items: [item('traceCount', 'Finalisées', { selected: true }), item('pending', 'En cours', { selected: true })],
+      };
+      const result = handleOrganizerChartEvent(event('seriesToggled', { selectedSeries: ['pending'] }), chart, undefined);
+      expect(result.shouldRefetch).toBeFalse();
+      expect(selected(chart.series.items)).toEqual(['pending']);
+      expect(result.binding.state.selectedSeries).toEqual(['pending']);
     });
 
     it('ySelected et templateSelected : reconstruit le binding et recharge', () => {

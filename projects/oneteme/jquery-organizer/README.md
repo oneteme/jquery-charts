@@ -133,7 +133,8 @@ Composant standalone qui affiche un bouton ouvrant un menu Material. Le menu exp
 export interface OrganizerConfig {
   // Champs/Indicateurs/Groupements disponibles
   xFields?: OrganizerXField[];           // Dimensions (ex: date, host) ; `submenu` les regroupe sous un sous-menu commun (ex: Statut)
-  yFields?: OrganizerYField[];           // Indicateurs (ex: count, elapsed_avg)
+  yFields?: OrganizerYField[];           // Indicateurs (ex: count, elapsed_avg) ; `multi: true` = champ activable avec les autres (opt-in, voir « Axe Y multi-champs »)
+  series?: OrganizerViewField[];         // Séries du graphique, cochables une à une dans Champs (toutes sélectionnées par défaut côté hôte)
   groups?: OrganizerViewGroup[];         // Options de regroupement (`submenu` idem)
   slices?: OrganizerViewSlice[];         // Options de filtre (`submenu` idem)
   chartTypes?: OrganizerChartType[];     // Types proposés par le renderer hôte (`submenu` les regroupe, ex: Courbes et aires)
@@ -177,6 +178,16 @@ export interface OrganizerConfig {
 }
 ```
 
+### Axe Y multi-champs (opt-in)
+
+Le menu « Axe Y » reste à sélection unique tant que la config ne demande pas autre chose. Trois niveaux de personnalisation, au choix de l'hôte :
+
+1. **Séries dans un même menu** : plusieurs séries sous un seul champ Y ; elles se cochent dans « Champs ».
+2. **Séries séparées, une seule active** : un champ Y par série (`group` des indicateurs), sélection unique. Comportement par défaut.
+3. **Séries séparées, activables ensemble** : même découpage, avec `multi: true` sur les indicateurs du groupe (`OrganizerChartItem.multi`, `OrganizerYField.multi`). Chaque champ `multi` s'active et se désactive indépendamment, avec son propre agrégat (sous-menu), et le dernier champ actif ne peut pas être désactivé. Un seul indicateur `multi` suffit à rendre son groupe activable.
+
+Aucun champ n'est `multi` sans configuration explicite. L'état expose les champs actifs dans `selectedYAggregates` ; `selectedY` / `selectedYAggregate` restent le premier champ actif.
+
 ### OrganizerState et OrganizerEvent
 
 ```typescript
@@ -188,13 +199,15 @@ export interface OrganizerState {
   selectedXOption?: string;             // Variante de l'axe X (ex: 'hour'), voir « Variantes de l'axe X »
   selectedY?: string;                   // Indicateur Y (ex: 'count')
   selectedYAggregate?: string;           // Agrégat si applicable
+  selectedYAggregates?: Record<string, string>; // Champs Y `multi` actifs (id du champ → agrégat) ; absent = mode multi inactif
   selectedGroupBy?: string;              // Regroupement actif
   selectedSlices?: string[];             // Filtres actifs
+  selectedSeries?: string[];             // Séries affichées ; absent = toutes ; ordre de la configuration conservé
   stacked?: boolean;                     // Séries empilées ; absent = empilé
 }
 
 export interface OrganizerButtonEvent {
-  type: 'fieldToggled' | 'xSelected' | 'ySelected' | 'groupBySelected' 
+  type: 'fieldToggled' | 'seriesToggled' | 'xSelected' | 'ySelected' | 'groupBySelected' 
   | 'sliceSelected' | 'chartTypeSelected' | 'stackToggled' | 'reset' | 'viewSwitched';
   state: OrganizerState;                 // État complet après action
   source?: 'user' | 'api';
