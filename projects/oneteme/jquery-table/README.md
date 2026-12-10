@@ -245,12 +245,12 @@ interface TableSearchConfig {
 | `--ko` | Exclut les lignes contenant ce mot (`--"deux mots"` accepté) ; un `-` seul reste du texte |
 | `statut:ko` | Limite le critère à une colonne, désignée par sa `key`, son `header` ou son `header` sans espaces |
 | `--statut:ko` | Exclusion ciblée sur une colonne |
-| `N/A` (ou `null`, `vide`) | Lignes ayant au moins une cellule vide (`null`, `undefined`, `''`) : le mot affiché `N/A` se cherche comme n'importe quel texte. Mot exact, pas sous-chaîne (`vide` ne trouve pas « vidéo ») |
+| `N/A` | Lignes ayant au moins une cellule vide (`null`, `undefined`, `''`). Mot exact, pas sous-chaîne |
 | `statut:""` | Cellules vides de cette colonne (`statut:N/A` équivaut) |
 | `--statut:""` | Cellules renseignées de cette colonne |
 | `"N/A"` | Entre guillemets, le mot est cherché comme texte ordinaire (pas comme cellule vide) |
 
-Un préfixe `nom:` n'est interprété que si `nom` est une colonne connue : `17:54` ou `http://x` restent de simples textes. `searchColumns` ne restreint que les critères globaux ; un `colonne:` explicite peut viser n'importe quelle colonne. Un `colonne:` sans valeur (saisie en cours) est ignoré. Les mots « vide » sont le libellé `cellEmpty` plus `searchEmptyAliases` du token `JQT_I18N` (par défaut `null`, `vide`). Une colonne `lazy` non chargée n'est ni vide ni renseignée : elle ne répond à aucun critère.
+Un préfixe `nom:` n'est interprété que si `nom` est une colonne connue : `17:54` ou `http://x` restent de simples textes. `searchColumns` ne restreint que les critères globaux ; un `colonne:` explicite peut viser n'importe quelle colonne. Un `colonne:` sans valeur (saisie en cours) est ignoré. Le mot de cellule vide est le libellé `cellEmpty` (`N/A`) ; `searchEmptyAliases` du token `JQT_I18N` peut ajouter des alias (aucun par défaut : `null` et `vide` se cherchent comme texte). Une colonne `lazy` non chargée n'est ni vide ni renseignée : elle ne répond à aucun critère.
 
 **Retour visuel.** Les termes trouvés sont surlignés dans les cellules (CSS Custom Highlight API, sans toucher au DOM : fonctionne aussi avec `jqtCellDef`) ; la couleur se règle avec `--jqt-search-highlight-bg`. Sur un navigateur sans cette API, seul le surlignage disparaît. Pendant une recherche, le compteur affiche `résultats / total` (total = lignes après les slices, avant la recherche). Si la recherche ne trouve rien, le tableau l'indique et propose de l'effacer. Une petite icône prévient quand des colonnes `lazy` non chargées sont ignorées par la recherche.
 

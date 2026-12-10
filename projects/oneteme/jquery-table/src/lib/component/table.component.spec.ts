@@ -288,11 +288,11 @@ describe('TableComponent', () => {
         expect(t.cells('name')).toEqual(['item-01', 'item-07']);
       });
 
-      it('cherche les cellules vides avec N/A, null, vide ou colonne:""', async () => {
+      it('cherche les cellules vides avec N/A ou colonne:""', async () => {
         const rows = makeRows(4).map((r, i) => i === 1 ? { ...r, team: '' } : i === 2 ? { ...r, team: null as unknown as string } : r);
         const t = setup({ data: rows });
         await t.settle();
-        for (const query of ['N/A', 'null', 'vide', 'équipe:""', 'team:n/a']) {
+        for (const query of ['N/A', 'équipe:""', 'team:n/a']) {
           t.search(query);
           await t.settle();
           expect(t.cells('name')).withContext(query).toEqual(['item-02', 'item-03']);
@@ -301,6 +301,18 @@ describe('TableComponent', () => {
         await t.settle();
         expect(t.cells('name')).toEqual(['item-01', 'item-04']);
         t.search('"n/a"');
+        await t.settle();
+        expect(t.cells('name')).toEqual([]);
+      });
+
+      it('cherche null et vide comme du texte par défaut, sans les traiter comme cellules vides', async () => {
+        const rows = makeRows(3).map((r, i) => i === 1 ? { ...r, team: 'null' } : i === 2 ? { ...r, team: '' } : r);
+        const t = setup({ data: rows });
+        await t.settle();
+        t.search('null');
+        await t.settle();
+        expect(t.cells('name')).toEqual(['item-02']);
+        t.search('vide');
         await t.settle();
         expect(t.cells('name')).toEqual([]);
       });

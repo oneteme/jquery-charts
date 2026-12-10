@@ -30,7 +30,7 @@ export interface JqtI18n {
   searchSyntaxTitle: string;
   /** Règles de syntaxe affichées sous le message « aucun résultat » : exemple (code) et explication. */
   searchSyntaxRules: { code: string; text: string }[];
-  /** Mots (en plus de `cellEmpty`) qui cherchent une cellule vide en recherche libre ou après `colonne:`. Par défaut : `null`, `vide`. */
+  /** Mots (en plus de `cellEmpty`) qui cherchent une cellule vide en recherche libre ou après `colonne:`. Par défaut : aucun, `null` et `vide` se cherchent comme texte. */
   searchEmptyAliases: string[];
   /** Titre du bouton pour déplier le panneau de filtres. */
   expandFilterTitle: string;
@@ -118,7 +118,7 @@ const SEARCH_SYNTAX_RULES: { code: string; text: string }[] = [
   { code: '--mot', text: 'exclut les lignes qui contiennent mot' },
   { code: 'colonne:valeur', text: 'limite à une colonne, clé ou libellé, espaces permis (ex. temps de réponse:40ms)' },
   { code: 'colonne:"valeur avec espaces"', text: 'valeur entre guillemets' },
-  { code: 'N/A', text: 'cellules vides (aussi null, vide) ; entre guillemets, le mot est cherché tel quel' },
+  { code: 'N/A', text: 'cellules vides ; entre guillemets, le mot est cherché tel quel' },
   { code: 'colonne:""', text: 'cellules vides de cette colonne ; --colonne:"" pour les cellules renseignées' },
 ];
 
@@ -133,7 +133,7 @@ export const JQT_I18N_DEFAULTS: JqtI18n = {
   searchLazyHint: (columns) => `Colonne(s) non chargée(s), ignorée(s) par la recherche : ${columns.join(', ')}`,
   searchSyntaxTitle: SEARCH_SYNTAX_TITLE,
   searchSyntaxRules: SEARCH_SYNTAX_RULES,
-  searchEmptyAliases: ['null', 'vide'],
+  searchEmptyAliases: [],
   expandFilterTitle: 'Déplier le filtre',
   collapseFilterTitle: 'Replier le filtre',
   viewMenuFields: 'Champs',
