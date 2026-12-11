@@ -211,9 +211,10 @@ jquery-timeline {
     color: tok(text-color, #111827, jqt-text-color);
     font-family: inherit;
     font-size: tok(font-size, 12px);
-    // `overflow: visible` (au lieu de vis : hidden) pour que les tooltips ne soient pas coupés
+    // `overflow: hidden` : les panneaux internes (axe, groupes, grille) sont clippés par les angles arrondis.
+    // Les tooltips restent dans la timeline (`overflowMethod: 'cap'`).
     border-radius: tok(border-radius, 6px);
-    overflow: visible;
+    overflow: hidden;
   }
 
   // Axe, grille et libellés de groupes
