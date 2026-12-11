@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { field, FullscreenManager } from '@oneteme/jquery-core';
 import { JQTL_I18N } from '../../jqtl-i18n.token';
 import { TimelineProvider } from '../../model/jquery-timeline.model';
@@ -167,7 +168,22 @@ describe('TimelineComponent', () => {
   it('garde les items sans type quand le filtre Type est actif', () => {
     const config: TimelineProvider<Task> = { ...baseConfig(), legend: { type: r => (r.kind === 'none' ? undefined : r.kind) } };
     create(config, [task(1, 'build'), task(2, 'none')]);
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
     component.onFilterSelectionChange([['test']]);
+    expect(itemIds()).toEqual([2]);
+  });
+
+  it('n\'affiche le panneau qu\'avec un filtre coché : sélection initiale ou choix dans l\'Organizer', () => {
+    const legend = { type: (r: Task) => r.kind };
+    create({ ...baseConfig(), legend }, [task(1, 'build'), task(2, 'test')]);
+    expect(component.filtersOpen).toBeFalse();
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
+    expect(component.filtersOpen).toBeTrue();
+    fixture.destroy();
+
+    TestBed.resetTestingModule();
+    create({ ...baseConfig(), legend, organizer: { enabled: true, initialFilters: { type: ['test'] } } }, [task(1, 'build'), task(2, 'test')]);
+    expect(component.filtersOpen).toBeTrue();
     expect(itemIds()).toEqual([2]);
   });
 
@@ -184,24 +200,43 @@ describe('TimelineComponent', () => {
     expect(itemIds().length).toBe(2);
   });
 
-  it('affiche les champs visibles dans le libellé et le tooltip, et les masque via l\'Organizer', () => {
+  it('affiche un seul champ : il remplace le libellé de l\'item et s\'ajoute au tooltip', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
       organizer: {
         enabled: true,
         fields: [
           { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
-          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'tooltip', visible: false },
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'tooltip' },
         ],
       },
     };
     create(config, [task(1, 'build', 'ci')]);
-    expect(internals().items.get(1).content).toBe('Task 1 · build');
+    expect(internals().items.get(1).content).toBe('build');
     expect(internals().items.get(1).title).toBeUndefined();
 
-    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['lane'] } } as any);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['kind', 'lane'] } } as any);
     expect(internals().items.get(1).content).toBe('Task 1');
     expect(internals().items.get(1).title).toContain('ci');
+  });
+
+  it('garde toujours un champ sélectionné : décocher le champ actif est sans effet', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: {
+        enabled: true,
+        fields: [
+          { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' },
+        ],
+      },
+    };
+    create(config, [task(1, 'build', 'ci')]);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['lane'] } } as any);
+    expect(internals().items.get(1).content).toBe('ci');
+
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: [] } } as any);
+    expect(internals().items.get(1).content).toBe('ci');
   });
 
   it('garde la sélection initiale une fois le panneau rendu et réagit à un clic dans le panneau', async () => {
@@ -277,24 +312,28 @@ describe('TimelineComponent', () => {
     expect(clicks).toEqual([jasmine.objectContaining({ id: 2 })]);
   });
 
-  it('mémorise et restaure la vue (filtres, champs, regroupement) via les préférences', () => {
+  it('mémorise et restaure la vue (filtres, champ sélectionné, regroupement) via les préférences', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
       legend: { type: field('kind') },
       organizer: {
         enabled: true,
         groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }],
-        fields: [{ key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' }],
+        fields: [
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' },
+          { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
+        ],
       },
       preferences: { enabled: true, id: 'spec' },
     };
     create(config, [task(1, 'build'), task(2, 'test')]);
+    component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
     component.onFilterSelectionChange([['build']]);
-    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: [] } } as any);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['kind'] } } as any);
     component.setGroupBy('kind');
     component.savePreferences();
     expect(JSON.parse(localStorage.getItem('jqtl_prefs_spec')!)).toEqual({
-      filters: { type: ['build'] }, hiddenFilters: [], fields: [], groupBy: 'kind',
+      filters: { type: ['build'] }, hiddenFilters: [], fields: ['kind'], groupBy: 'kind',
     });
     fixture.destroy();
 
@@ -302,12 +341,12 @@ describe('TimelineComponent', () => {
     create(config, [task(1, 'build'), task(2, 'test')]);
     expect(itemIds()).toEqual([1]);
     expect(groupIds()).toEqual(['build']);
-    expect(internals().items.get(1).content).toBe('Task 1');
+    expect(internals().items.get(1).content).toBe('build');
 
     component.clearPreferences();
     expect(localStorage.getItem('jqtl_prefs_spec')).toBeNull();
     expect(itemIds().length).toBe(2);
-    expect(internals().items.get(1).content).toBe('Task 1 · ci');
+    expect(internals().items.get(1).content).toBe('ci');
   });
 
 
@@ -402,6 +441,7 @@ describe('TimelineComponent', () => {
         legend: { type: field('kind') },
       };
       create(config, [task(1, 'build', 'ci'), task(2, 'test', 'ops')]);
+      component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
       component.onFilterSelectionChange([['build']]);
       expect(groupIds()).toEqual(['ci']);
       component.onFilterSelectionChange([[]]);
@@ -478,6 +518,102 @@ describe('TimelineComponent', () => {
       create(baseConfig(), [task(1)]);
       spyOn(FullscreenManager, 'toggle').and.rejectWith(new Error('refusé'));
       await expectAsync(component.toggleFullscreen()).toBeResolved();
+    });
+
+    it('rattache les overlays CDK à l’élément plein écran uniquement pendant le plein écran', () => {
+      create(baseConfig(), [task(1)]);
+      const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+      spyOn(FullscreenManager, 'isActive').and.returnValue(true);
+      component.onFullscreenChange();
+      expect(overlay.parentElement).toBe(root());
+      (FullscreenManager.isActive as jasmine.Spy).and.returnValue(false);
+      component.onFullscreenChange();
+      expect(overlay.parentElement).toBe(document.body);
+    });
+
+    it('rétablit la hauteur automatique de la timeline à la sortie du plein écran', () => {
+      create({ ...baseConfig(), height: undefined }, [task(1)]);
+      spyOn(FullscreenManager, 'isActive').and.returnValue(true);
+      component.onFullscreenChange();
+      expect(internals().timeline.options.height).toBe('100%');
+      (FullscreenManager.isActive as jasmine.Spy).and.returnValue(false);
+      component.onFullscreenChange();
+      expect(internals().timeline.options.height).toBeUndefined();
+    });
+  });
+
+  describe('boutons de défilement vertical', () => {
+    // une ligne par item : la hauteur du contenu dépasse la vue de 300px et permet de défiler
+    const rows = () => Array.from({ length: 40 }, (_, i) => `row${i}`);
+    const manyRows = (): Task[] => rows().map((lane, i) => task(i + 1, 'build', lane));
+    const scrollableConfig = (): TimelineProvider<Task> => ({ ...baseConfig(), groups: rows().map(id => ({ id, content: id })) });
+    // évènement émis par vis lors d'un glisser de l'utilisateur
+    const userDragsVertically = () => internals().timeline.body.emitter.emit('verticalDrag');
+    const scrollTop = () => internals().timeline._getScrollTop();
+    const scrollTopMin = () => internals().timeline.props.scrollTopMin;
+    // l'utilisateur défile vers le bas de 100px (vis ne redessine pas tout seul)
+    const userScrollsDown = () => {
+      internals().timeline._setScrollTop(scrollTop() - 100);
+      internals().timeline._redraw();
+      userDragsVertically();
+      fixture.detectChanges();
+    };
+
+    async function mountScrollable(): Promise<void> {
+      create(scrollableConfig(), manyRows());
+      await fixture.whenStable();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      internals().timeline._redraw();
+      fixture.detectChanges();
+    }
+
+    it('démarre en haut de la timeline sans afficher de bouton', async () => {
+      await mountScrollable();
+      expect(scrollTop()).toBe(0);
+      expect(component.showScrollTop).toBeFalse();
+      expect(component.showScrollBottom).toBeFalse();
+    });
+
+    it('n\'affiche pas le bouton « retour en haut » lorsque la timeline est tout en haut', async () => {
+      await mountScrollable();
+      userDragsVertically();
+      fixture.detectChanges();
+      expect(component.showScrollTop).toBeFalse();
+      expect(component.showScrollBottom).toBeTrue();
+    });
+
+    it('affiche le bouton « retour en haut » après un défilement vers le bas', async () => {
+      await mountScrollable();
+      userScrollsDown();
+      expect(component.showScrollTop).toBeTrue();
+      expect(component.showScrollBottom).toBeTrue();
+      expect(root().querySelector('.jqt-timeline-scroll-nav-btn')).not.toBeNull();
+    });
+
+    it('ramène la timeline tout en haut par une animation puis masque le bouton', async () => {
+      await mountScrollable();
+      userScrollsDown();
+
+      component.scrollToTop();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      fixture.detectChanges();
+
+      expect(scrollTop()).toBe(0);
+      expect(component.showScrollTop).toBeFalse();
+      expect(component.showScrollBottom).toBeTrue();
+    });
+
+    it('amène la timeline tout en bas par une animation puis masque le bouton « aller en bas »', async () => {
+      await mountScrollable();
+      userScrollsDown();
+
+      component.scrollToBottom();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      fixture.detectChanges();
+
+      expect(scrollTop()).toBe(scrollTopMin());
+      expect(component.showScrollBottom).toBeFalse();
+      expect(component.showScrollTop).toBeTrue();
     });
   });
 });

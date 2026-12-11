@@ -39,8 +39,73 @@ describe('organizer-utils', () => {
       expect(fields[0].aggregates).toBeUndefined();
     });
 
+    it('conserve un indicateur masqué dans la liste avec le drapeau hidden', () => {
+      const fields = buildYFields([
+        { id: 'all', label: 'Ruptures', hidden: true },
+        { id: 'count', label: 'Nombre' },
+      ]);
+
+      expect(fields.map(f => f.id)).toEqual(['all', 'count']);
+      expect(fields[0].hidden).toBe(true);
+      expect(fields[1].hidden).toBeUndefined();
+    });
+
     it('retourne une liste vide sans indicateur', () => {
       expect(buildYFields([])).toEqual([]);
+    });
+
+    it('transmet les séries rattachées à l\'indicateur ou au groupe, sans les ajouter si absentes', () => {
+      const pending = { id: 'pending', label: 'En cours' };
+      const fields = buildYFields([
+        { id: 'count', label: 'Opérations', series: [pending] },
+        { id: 'avg', label: 'Moyenne', group: 'latency', series: [pending] },
+        { id: 'max', label: 'Max', group: 'latency' },
+        { id: 'size', label: 'Taille' },
+      ]);
+
+      expect(fields[0].series).toEqual([pending]);
+      expect(fields[1].aggregates?.[0].series).toEqual([pending]);
+      expect(fields[1].aggregates?.[1].series).toBeUndefined();
+      expect(fields[2].series).toBeUndefined();
+    });
+
+    it('propage le drapeau multi sur le champ parent d\'un groupe', () => {
+      const fields = buildYFields([
+        { id: 'avg', label: 'Moyenne', group: 'latency', multi: true },
+        { id: 'max', label: 'Max', group: 'latency', multi: true },
+        { id: 'count', label: 'Nombre' },
+      ]);
+
+      expect(fields.find(f => f.id === 'latency')?.multi).toBeTrue();
+      expect(fields.find(f => f.id === 'count')?.multi).toBeUndefined();
+    });
+
+    it('un seul indicateur multi rend tout le groupe multi, quel que soit son rang', () => {
+      const fields = buildYFields([
+        { id: 'avg', label: 'Moyenne', group: 'latency' },
+        { id: 'max', label: 'Max', group: 'latency', multi: true },
+      ]);
+
+      expect(fields.find(f => f.id === 'latency')?.multi).toBeTrue();
+    });
+
+    it('sans indicateur multi, aucun champ ne l\'est', () => {
+      const fields = buildYFields([
+        { id: 'avg', label: 'Moyenne', group: 'latency' },
+        { id: 'max', label: 'Max', group: 'latency' },
+      ]);
+
+      expect(fields.find(f => f.id === 'latency')?.multi).toBeUndefined();
+    });
+
+    it('un indicateur multi de premier niveau reste un champ multi à lui seul', () => {
+      const fields = buildYFields([
+        { id: 'traceCount', label: 'Traces', multi: true },
+        { id: 'pending', label: 'En attente' },
+      ]);
+
+      expect(fields.find(f => f.id === 'traceCount')?.multi).toBeTrue();
+      expect(fields.find(f => f.id === 'pending')?.multi).toBeUndefined();
     });
   });
 
@@ -53,6 +118,12 @@ describe('organizer-utils', () => {
   });
 
   describe('normalizeOrganizerState', () => {
+    it('retire les séries absentes de la config et conserve les valides', () => {
+      const withSeries = { ...config(), series: [{ id: 'traceCount', label: 'Finalisées' }, { id: 'pending', label: 'En cours' }] };
+      const state = normalizeOrganizerState({ selectedSeries: ['pending', 'ghost'] }, withSeries);
+      expect(state.selectedSeries).toEqual(['pending']);
+    });
+
     it('retire les sélections absentes de la config', () => {
       const state = normalizeOrganizerState({
         selectedX: 'unknown', selectedGroupBy: 'nope', selectedChartType: 'pie', selectedSlices: ['ok', 'ghost'],
@@ -108,6 +179,34 @@ describe('organizer-utils', () => {
     it('un Y inconnu est ignoré', () => {
       const state = normalizeOrganizerState({ selectedY: 'ghost' }, config());
       expect(state.selectedY).toBeUndefined();
+    });
+
+    describe('Y multi (un agrégat par champ)', () => {
+      const multiConfig = (): Cfg => ({
+        ...config(),
+        yFields: [
+          { id: 'count', label: 'Nombre' },
+          { id: 'latency', label: 'Latence', multi: true, aggregates: [{ id: 'avg', label: 'Moyenne' }, { id: 'max', label: 'Max' }] },
+          { id: 'size', label: 'Taille', multi: true, aggregates: [{ id: 'sum', label: 'Somme' }] },
+        ],
+      });
+
+      it('conserve un agrégat valide par champ multi actif', () => {
+        const state = normalizeOrganizerState({ selectedYAggregates: { latency: 'max', size: 'sum' } }, multiConfig());
+        expect(state.selectedYAggregates).toEqual({ latency: 'max', size: 'sum' });
+      });
+
+      it('ignore les champs non multi, les champs inconnus et les agrégats invalides', () => {
+        const state = normalizeOrganizerState(
+          { selectedYAggregates: { count: 'x', latency: 'zzz', ghost: 'avg', size: 'sum' } }, multiConfig()
+        );
+        expect(state.selectedYAggregates).toEqual({ size: 'sum' });
+      });
+
+      it('reste absent quand aucun champ multi n\'est actif', () => {
+        expect(normalizeOrganizerState({ selectedYAggregates: { count: 'x' } }, multiConfig()).selectedYAggregates).toBeUndefined();
+        expect(normalizeOrganizerState({ selectedY: 'count' }, multiConfig()).selectedYAggregates).toBeUndefined();
+      });
     });
 
     describe('options de l\'axe X', () => {

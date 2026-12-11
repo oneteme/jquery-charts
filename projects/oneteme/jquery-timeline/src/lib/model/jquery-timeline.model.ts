@@ -129,23 +129,36 @@ export interface TimelineFilterDef<T = any> {
   singleSelect?: boolean;
   /** Les lignes sans valeur ne sont jamais filtrées et n'ont pas de catégorie « Vide ». Par défaut : `false`. */
   keepEmpty?: boolean;
-  /** Filtre non affiché au chargement ; il reste activable depuis le menu « Filtrer par ». */
+  /** Filtre jamais affiché au chargement, même avec une sélection initiale ; il reste activable depuis le menu « Filtrer par ». */
   hidden?: boolean;
 }
 
-/** Information ajoutée au libellé et / ou au tooltip des items (menu « Champs »). */
+/** Valeur d'un champ accompagnée de son propre libellé (ex. « Schéma » ou « Nom » selon la ligne). */
+export interface TimelineLabelledValue {
+  label: string;
+  value: unknown;
+}
+
+/**
+ * Champ affiché dans le libellé et / ou le tooltip des items (menu « Champs », sélection unique).
+ * Le champ sélectionné remplace le contenu de l'item ; si la valeur est vide pour une ligne, le contenu d'origine (icône, libellé) est conservé.
+ */
 export interface TimelineFieldDef<T = any> {
   /** Identifiant stable (préférences). */
   key: string;
+  /** Libellé du menu « Champs ». */
   label: string;
   icon?: string;
-  /** Valeur affichée ; les valeurs vides (`null`, `undefined`, `''`) sont ignorées. */
-  value: DataProvider<unknown>;
-  /** Affiché au chargement. Par défaut : `true`. */
+  /**
+   * Valeur affichée ; les valeurs vides (`null`, `undefined`, `''`) sont ignorées.
+   * Peut renvoyer un {@link TimelineLabelledValue} pour que le libellé du tooltip dépende de la ligne.
+   */
+  value: DataProvider<unknown | TimelineLabelledValue>;
+  /** Champ sélectionné au chargement (un seul). Par défaut : le premier champ. */
   visible?: boolean;
   /**
-   * Où la valeur est ajoutée : `'label'` (après le contenu de l'item, séparée par « · »),
-   * `'tooltip'` (ligne « libellé : valeur ») ou `'both'`. Par défaut : `'both'`.
+   * Où la valeur est affichée : `'label'` (contenu de l'item), `'tooltip'` (ligne « libellé : valeur ») ou `'both'`.
+   * Par défaut : `'both'`.
    */
   target?: 'label' | 'tooltip' | 'both';
 }
@@ -184,9 +197,9 @@ export interface TimelineOrganizerConfig<T = any> {
   groupBy?: TimelineGroupByDef<T>[];
   /** Regroupement actif au chargement. */
   defaultGroupBy?: string;
-  /** Filtres proposés (« Filtrer par »), après le filtre « Type » défini par `legend`. */
+  /** Filtres proposés (« Filtrer par »). Le filtre « Type » défini par `legend` vient en premier, sauf si une entrée de même clé est listée ici : il prend alors sa position. */
   filters?: TimelineFilterDef<T>[];
-  /** Valeurs sélectionnées au chargement, par clé de filtre. */
+  /** Valeurs sélectionnées au chargement, par clé de filtre. Un filtre sélectionné ici est affiché (et coché dans l'Organizer) ; sans sélection, le panneau reste masqué. */
   initialFilters?: Record<string, string[]>;
   filterPanel?: TimelineFilterPanelConfig;
   /** Quand un filtre est actif, masque aussi les groupes sans item restant. Par défaut : `true`. */

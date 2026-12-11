@@ -11,7 +11,7 @@ export interface SearchTerm {
   exclude: boolean;
   /** `colonne:valeur` : limite le critère à cette colonne (clé). `null` = toutes les colonnes cherchées. */
   columnKey: string | null;
-  /** `colonne:""` ou mot d'une cellule vide (`N/A`, `null`, `vide`) : cherche les cellules sans valeur. */
+  /** `colonne:""` ou mot d'une cellule vide (`N/A`, ou un alias de `searchEmptyAliases`) : cherche les cellules sans valeur. */
   empty?: true;
 }
 
@@ -54,7 +54,7 @@ export function buildColumnLookup(columns: Iterable<{ key: string; header?: stri
  * isolé fait partie du texte. Un préfixe `nom:` n'est un filtre de colonne que si `nom` désigne une colonne connue, libellé
  * avec espaces compris (`temps de réponse:40ms`) : `17:54` ou `points:500` restent de simples textes.
  * Un `colonne:` encore sans valeur (saisie en cours) est ignoré.
- * Une cellule vide se cherche avec `colonne:""` (colonne ciblée) ou avec l'un des `emptyWords` (`N/A`, `null`, `vide`...) en mot
+ * Une cellule vide se cherche avec `colonne:""` (colonne ciblée) ou avec l'un des `emptyWords` (`N/A`, alias configurés...) en mot
  * seul ou après `colonne:` ; entre guillemets, un `emptyWord` reste un texte ordinaire.
  */
 export function parseSearchQuery(

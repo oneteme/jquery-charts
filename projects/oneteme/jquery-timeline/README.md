@@ -152,13 +152,13 @@ legend: {
 ```
 
 `legend` définit le filtre **« Type »** du panneau « Filtrer par » (il n'y a plus de chips). `entries` fixe libellés et ordre ; les types non listés sont détectés dans les données.
-`key` (défaut `type`), `label` et `icon` personnalisent le filtre. Une ligne sans type n'est jamais écartée par ce filtre.
+`key` (défaut `type`), `label` et `icon` personnalisent le filtre. Une ligne sans type n'est jamais écartée par ce filtre. Le filtre « Type » passe en premier, sauf si `organizer.filters` contient une entrée de même clé : il prend alors sa position.
 
 ### Organizer — `TimelineOrganizerConfig<T>`
 
 Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 
-- **Champs** (`fields`) : informations affichées dans le libellé et/ou le tooltip de chaque item ;
+- **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le contenu d'origine de l'item (icône, libellé) est conservé ;
 - **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier ;
 - **Filtrer par** : choisit quels filtres (Type + `filters`) apparaissent dans le panneau de gauche ;
 - **Plein écran** (`fullscreen: false` pour le retirer) ;
@@ -168,8 +168,10 @@ Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 organizer: {
   enabled: true,
   fields: [
-    { key: 'host', label: 'Serveur', value: t => t.host, target: 'tooltip' },       // 'label' | 'tooltip' | 'both' (défaut)
-    { key: 'thread', label: 'Thread', value: t => t.thread, visible: false },        // proposé mais masqué au départ
+    { key: 'host', label: 'Serveur', value: t => t.host },                          // champ sélectionné au départ
+    { key: 'schema', label: 'Schéma', value: t => t.schema, visible: false },       // 'label' | 'tooltip' | 'both' (défaut)
+    // Une valeur peut porter son propre libellé : { label, value } (ex. « Schéma » ou « Nom » selon le type de ligne)
+    { key: 'name', label: 'Nom', value: t => (t.schema ? { label: 'Schéma', value: t.schema } : t.name) },
   ],
   groupBy: [
     { key: 'kind', label: 'Type', group: field('kind'), groupLabel: v => KIND_LABELS[String(v)] ?? String(v) },
@@ -183,8 +185,8 @@ organizer: {
 }
 ```
 
-Le panneau « Filtrer par » (`slice-panel` de jquery-organizer) s'affiche à gauche de la timeline, repliable. Les valeurs d'un même filtre sont combinées en **OU**, les filtres entre eux en **ET** ;
-« Vide » cible les lignes sans valeur. Un filtre peut être `singleSelect`, `keepEmpty` (les lignes sans valeur restent visibles) ou `hidden` (proposé dans le menu, absent du panneau au départ).
+Le panneau « Filtrer par » (`slice-panel` de jquery-organizer) s'affiche à gauche de la timeline, repliable. Il n'est affiché que si au moins un filtre est coché dans le menu « Filtrer par » : un filtre est coché par `initialFilters`, par les préférences ou manuellement. Replié, il laisse un bouton pour le rouvrir dans la barre d'outils. Les valeurs d'un même filtre sont combinées en **OU**, les filtres entre eux en **ET** ;
+« Vide » cible les lignes sans valeur. Un filtre peut être `singleSelect`, `keepEmpty` (les lignes sans valeur restent visibles) ou `hidden` (jamais affiché au chargement, même avec `initialFilters`).
 Quand un filtre est actif, les lanes sans item restant sont masquées (`hideEmptyGroups: false` pour les conserver). `initialFilters` présélectionne des valeurs (clé de filtre → valeurs, `'__empty__'` pour « Vide »).
 
 > Les libellés du menu (« Champs », « Grouper par », « Exporter »...) sont ceux de jquery-organizer et ne sont pas localisables via `JQTL_I18N`.
@@ -236,7 +238,8 @@ jquery-timeline {
 | Famille | Variables `--jqt-timeline-*` |
 | --- | --- |
 | Surface, texte | `bg`, `text-color`, `text-secondary-color`, `text-muted-color`, `font-size` |
-| Bordures, grille | `border-color`, `grid-color` |
+| Bordures, grille | `border-color`, `grid-color`, `border-radius` (6px par défaut) |
+| Groupes | `group-label-max-width` (160px par défaut, libellé tronqué au-delà, texte complet au survol) |
 | Items | `item-bg`, `item-color`, `item-border-color`, `background-item-bg`, `selected-border-color`, `selected-ring-color` |
 | Erreurs, en cours | `error-color`, `warning-color`, `in-progress-stripe` |
 | Temps | `custom-time-color`, `current-time-color` |

@@ -21,6 +21,11 @@ export interface JqtlI18n {
   searchCount: string;
   /** Libellé accessible du panneau de filtres. */
   filtersLabel: string;
+  /** Titre du bouton qui ré-affiche le panneau de filtres replié. */
+  expandFilterTitle: string;
+  /** Titre et libellé accessible de la bulle qui ramène la timeline tout en haut. */
+  scrollTopTitle: string;
+  scrollBottomTitle: string;
   /** Titre du filtre « Type » (défini par `legend`). */
   filterType: string;
   /** Libellé de la lane des items sans groupe, quand un regroupement est actif. */
@@ -47,6 +52,9 @@ export const JQTL_I18N_DEFAULTS: JqtlI18n = {
   searchClear: 'Effacer la recherche',
   searchCount: 'Résultats',
   filtersLabel: 'Filtres',
+  expandFilterTitle: 'Déplier le filtre',
+  scrollTopTitle: 'Revenir en haut',
+  scrollBottomTitle: 'Aller en bas',
   filterType: 'Type',
   groupUnknown: 'Non renseigné',
   emptyState: 'Aucune donnée',

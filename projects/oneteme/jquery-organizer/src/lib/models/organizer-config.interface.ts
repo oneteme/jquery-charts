@@ -37,16 +37,29 @@ export interface OrganizerXField {
   submenu?: OrganizerSubmenu;
 }
 
+export type OrganizerSeriesField = OrganizerViewField;
+
 export interface OrganizerYAggregate {
   id: string;
   label: string;
+  /** Séries rattachées à cet agrégat ; à partir de deux, elles s'affichent en cases à cocher dans son menu. */
+  series?: OrganizerSeriesField[];
 }
 
 export interface OrganizerYField {
   id: string;
   label: string;
   aggregates?: OrganizerYAggregate[];
+  /** Séries rattachées à un champ sans agrégats ; à partir de deux, elles s'affichent en cases à cocher dans son menu. */
+  series?: OrganizerSeriesField[];
   disabled?: boolean;
+  /** Entrée non proposée dans le menu Axe Y ; elle reste la sélection courante. */
+  hidden?: boolean;
+  /**
+   * Champ activable indépendamment des autres : plusieurs champs multi peuvent être actifs à la fois. Avec agrégats,
+   * chaque champ n'en garde qu'un (`OrganizerState.selectedYAggregates`) ; sans agrégats, il s'active en un clic.
+   */
+  multi?: boolean;
 }
 
 /** Sous-menu regroupant plusieurs entrées de « Grouper par » ou « Filtrer par » (ex. « Statut » : Valeur, Tranche). */
@@ -122,6 +135,8 @@ export interface OrganizerActionsConfig {
 
 export interface OrganizerConfig {
   fields?: OrganizerViewField[];
+  /** Séries tracées du graphique, rattachées aux indicateurs Axe Y (cf. `OrganizerYField.series`). */
+  series?: OrganizerSeriesField[];
   xFields?: OrganizerXField[];
   yFields?: OrganizerYField[];
   groups?: OrganizerViewGroup[];
@@ -184,6 +199,8 @@ export interface OrganizerState {
   viewMode?: 'chart' | 'table';
 
   visibleFields?: string[];
+  /** Séries tracées (multi-sélection) ; absent = toutes les séries de la config. */
+  selectedSeries?: string[];
 
   selectedChartType?: string;
 
@@ -192,6 +209,8 @@ export interface OrganizerState {
   selectedXOption?: string;
   selectedY?: string;
   selectedYAggregate?: string;
+  /** Champs Y `multi` actifs : clé = id du champ, valeur = id de l'agrégat choisi. Absent = aucun champ multi actif. */
+  selectedYAggregates?: Record<string, string>;
 
   selectedGroupBy?: string;
   /** Variante choisie pour « Grouper par » ; absent = première option. Indépendante de `selectedXOption`. */
@@ -205,7 +224,7 @@ export interface OrganizerState {
 }
 
 export interface OrganizerButtonEvent {
-  type: 'fieldToggled' | 'xSelected' | 'ySelected' | 'groupBySelected' | 'groupByOptionSelected' | 'stackToggled' | 'templateSelected' | 'sliceSelected' | 'sliceOptionSelected' | 'chartTypeSelected' | 'reset' | 'viewSwitched';
+  type: 'fieldToggled' | 'seriesToggled' | 'xSelected' | 'ySelected' | 'groupBySelected' | 'groupByOptionSelected' | 'stackToggled' | 'templateSelected' | 'sliceSelected' | 'sliceOptionSelected' | 'chartTypeSelected' | 'reset' | 'viewSwitched';
   state: OrganizerState;
   source?: 'user' | 'api';
   resolvedYUnit?: string | UnitConfig;

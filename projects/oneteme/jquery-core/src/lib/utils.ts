@@ -18,7 +18,7 @@ export function mergeDeep(target: any, ...sources: any[]): any {
 
   if (isObject(target) && isObject(source)) {
     for (const key in source) {
-      if (isObject(source[key])) {
+      if (isObject(source[key]) && !(source[key] instanceof Date)) {
         if (!target[key]) Object.assign(target, { [key]: {} });
         mergeDeep(target[key], source[key]);
       } else {

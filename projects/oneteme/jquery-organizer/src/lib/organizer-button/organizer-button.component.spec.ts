@@ -3,7 +3,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { OrganizerButtonComponent } from './organizer-button.component';
 import { ORGANIZER_I18N } from '../organizer-i18n.token';
-import { OrganizerButtonEvent, OrganizerConfig, OrganizerSliceState, OrganizerState } from '../models';
+import { OrganizerButtonEvent, OrganizerConfig, OrganizerSliceState, OrganizerState, OrganizerYField } from '../models';
 
 const baseConfig = (): OrganizerConfig => ({
   fields: [
@@ -79,6 +79,85 @@ describe('OrganizerButtonComponent', () => {
       const { component, last } = setup(baseConfig(), { visibleFields: ['name'] });
       component.onFieldToggle('name', true);
       expect(last().state.visibleFields).toEqual(['name']);
+    });
+  });
+
+  describe('Y multi (un agrégat par champ)', () => {
+    const multiConfig = (): OrganizerConfig => ({
+      ...baseConfig(),
+      yFields: [
+        { id: 'count', label: 'Nombre' },
+        { id: 'latency', label: 'Latence', multi: true, aggregates: [{ id: 'avg', label: 'Moyenne' }, { id: 'max', label: 'Max' }] },
+        { id: 'size', label: 'Taille', multi: true, aggregates: [{ id: 'sum', label: 'Somme' }] },
+      ],
+    });
+
+    it('activer un champ multi lui donne son premier agrégat sans désactiver les autres', () => {
+      const { component, last } = setup(multiConfig(), { selectedYAggregates: { size: 'sum' } });
+      component.onYFieldSelect('latency');
+      expect(last().type).toBe('ySelected');
+      expect(last().state.selectedYAggregates).toEqual({ size: 'sum', latency: 'avg' });
+      expect(last().state.selectedY).toBe('latency');
+      expect(last().state.selectedYAggregate).toBe('avg');
+    });
+
+    it('désactiver un champ multi le retire, le dernier champ actif reste sélectionné', () => {
+      const { component, last, events } = setup(multiConfig(), { selectedYAggregates: { latency: 'max', size: 'sum' } });
+      component.onYFieldSelect('latency');
+      expect(last().state.selectedYAggregates).toEqual({ size: 'sum' });
+
+      component.state = { selectedYAggregates: { size: 'sum' } };
+      const before = events.length;
+      component.onYFieldSelect('size');
+      expect(events.length).toBe(before);
+    });
+
+    it('choisir un agrégat d\'un champ multi ne modifie que ce champ', () => {
+      const { component, last } = setup(multiConfig(), { selectedYAggregates: { latency: 'avg', size: 'sum' } });
+      component.onYAggregateSelect('latency', 'max');
+      expect(last().state.selectedYAggregates).toEqual({ latency: 'max', size: 'sum' });
+    });
+
+    it('isYActive, isYAggregateActive et le libellé actif suivent selectedYAggregates', () => {
+      const { component } = setup(multiConfig(), { selectedYAggregates: { latency: 'max', size: 'sum' } });
+      expect(component.isYActive('latency')).toBeTrue();
+      expect(component.isYActive('count')).toBeFalse();
+      expect(component.isYAggregateActive('latency', 'max')).toBeTrue();
+      expect(component.isYAggregateActive('latency', 'avg')).toBeFalse();
+      expect(component.activeYLabel()).toBe('Latence · Max + Taille · Somme');
+    });
+  });
+
+  describe('séries', () => {
+    const seriesConfig = (): OrganizerConfig => ({
+      ...baseConfig(),
+      xFields: undefined,
+      yFields: undefined,
+      series: [{ id: 'traceCount', label: 'Finalisées' }, { id: 'pending', label: 'En cours' }],
+    });
+
+    it('sans X ni Y, les séries seules n\'ouvrent pas le menu Champs', () => {
+      const { component } = setup(seriesConfig());
+      expect(component.hasChartFields()).toBeFalse();
+    });
+
+    it('un Y n\'ouvre un sous-menu de séries qu\'à partir de deux séries rattachées', () => {
+      const { component } = setup(seriesConfig());
+      const two: OrganizerYField = { id: 'count', label: 'Opérations', series: [{ id: 'traceCount', label: 'Finalisées' }, { id: 'pending', label: 'En cours' }] };
+      const one: OrganizerYField = { id: 'size', label: 'Taille', series: [{ id: 'pending', label: 'En cours' }] };
+      expect(component.hasYSeriesMenu(two)).toBeTrue();
+      expect(component.hasYSeriesMenu(one)).toBeFalse();
+    });
+
+    it('onSeriesToggle conserve l\'ordre de la configuration et ne recharge pas', () => {
+      const { component, last } = setup(seriesConfig(), { selectedSeries: ['pending'] });
+      component.onSeriesToggle('traceCount', true);
+      expect(last().type).toBe('seriesToggled');
+      expect(last().state.selectedSeries).toEqual(['traceCount', 'pending']);
+
+      component.state = { selectedSeries: ['traceCount', 'pending'] };
+      component.onSeriesToggle('pending', false);
+      expect(last().state.selectedSeries).toEqual(['traceCount']);
     });
   });
 

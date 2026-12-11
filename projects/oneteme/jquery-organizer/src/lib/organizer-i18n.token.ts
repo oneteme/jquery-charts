@@ -32,6 +32,8 @@ export interface OrganizerI18n {
   axisX: string;
   /** Titre du bloc de l'axe vertical dans le menu Champs. */
   axisY: string;
+  /** Case d'un champ Y `multi` : l'affiche ou le retire du graphique, en tête de son sous-menu d'agrégats. */
+  showYField: string;
   /** Option « Empiler » du sous-menu « Grouper par ». */
   stack: string;
   /** Libellé du sous-menu d'actions quand copie et plein écran sont proposés. */
@@ -92,6 +94,7 @@ export const ORGANIZER_I18N_DEFAULTS: OrganizerI18n = {
   menuTemplate: 'Template',
   axisX: 'Axe horizontal — X',
   axisY: 'Axe vertical — Y',
+  showYField: 'Afficher ce champ',
   stack: 'Empiler',
   actions: 'Actions',
   action: 'Action',

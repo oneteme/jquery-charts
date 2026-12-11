@@ -44,6 +44,13 @@ describe('utils', () => {
       expect(source.nested.value).toBe(1);
     });
 
+    it('keeps Date values as Date instances', () => {
+      const start = new Date('2026-12-07T23:00:00Z');
+      const result = mergeDeep({}, { options: { start } });
+      expect(result.options.start).toBeInstanceOf(Date);
+      expect(result.options.start.getTime()).toBe(start.getTime());
+    });
+
     it('replaces arrays instead of merging them', () => {
       expect(mergeDeep({ list: [1, 2] }, { list: [3] })).toEqual({ list: [3] });
     });

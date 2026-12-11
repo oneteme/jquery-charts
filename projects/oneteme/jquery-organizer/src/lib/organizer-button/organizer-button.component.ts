@@ -9,8 +9,8 @@ import { MatDividerModule } from '@angular/material/divider';
 import { Subject, Subscription, forkJoin, from, isObservable } from 'rxjs';
 import { defaultIfEmpty, take, takeUntil } from 'rxjs/operators';
 
-import { OrganizerChartType, OrganizerConfig, OrganizerButtonEvent, OrganizerSliceState, OrganizerState, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField } from '../models';
-import { createMenuEntriesMemo, normalizeOrganizerState, OrganizerMenuEntry, resolveMatchingTemplateId } from '../models/organizer-utils';
+import { OrganizerChartType, OrganizerConfig, OrganizerButtonEvent, OrganizerSeriesField, OrganizerSliceState, OrganizerState, OrganizerViewGroup, OrganizerViewSlice, OrganizerXField, OrganizerYField } from '../models';
+import { createMenuEntriesMemo, multiYValues, normalizeOrganizerState, OrganizerMenuEntry, resolveMatchingTemplateId } from '../models/organizer-utils';
 import { buildCategoriesFromRows } from '../slice-panel/slice-categories';
 import { TemplateManager } from './template-manager.utility';
 import { ORGANIZER_I18N, OrganizerI18n, resolveOrganizerI18n } from '../organizer-i18n.token';
@@ -177,6 +177,11 @@ export class OrganizerButtonComponent implements OnDestroy {
   }
 
   onYFieldSelect(fieldId: string): void {
+    const field = this.config.yFields?.find(f => f.id === fieldId);
+    if (field?.multi) {
+      this.toggleMultiYField(field);
+      return;
+    }
     // Évite une requête inutile si le Y est déjà sélectionné
     if (this.state?.selectedY === fieldId) {
       return;
@@ -188,6 +193,11 @@ export class OrganizerButtonComponent implements OnDestroy {
   }
 
   onYAggregateSelect(yFieldId: string, aggregateId: string): void {
+    const field = this.config.yFields?.find(f => f.id === yFieldId);
+    if (field?.multi) {
+      this.emitMultiYSelections({ ...this.state?.selectedYAggregates, [yFieldId]: aggregateId });
+      return;
+    }
     // Évite une requête inutile si l'aggregate est déjà sélectionné
     if (this.state?.selectedYAggregate === aggregateId && this.state?.selectedY === yFieldId) {
       return;
@@ -195,6 +205,30 @@ export class OrganizerButtonComponent implements OnDestroy {
     this.emitChange('ySelected', {
       selectedY: yFieldId,
       selectedYAggregate: aggregateId
+    });
+  }
+
+  /** Active ou désactive un champ `multi` (sa première valeur à l'activation). Au moins un champ reste actif. */
+  private toggleMultiYField(field: OrganizerYField): void {
+    const current = { ...this.state?.selectedYAggregates };
+    if (current[field.id] !== undefined) {
+      if (Object.keys(current).length <= 1) return;
+      delete current[field.id];
+    } else {
+      const first = multiYValues(field)[0];
+      if (!first) return;
+      current[field.id] = first;
+    }
+    this.emitMultiYSelections(current);
+  }
+
+  /** Émet la sélection multi ; le premier champ actif sert de sélection principale (`selectedY`). */
+  private emitMultiYSelections(selectedYAggregates: Record<string, string>): void {
+    const primary = this.config.yFields?.find(f => selectedYAggregates[f.id] !== undefined);
+    this.emitChange('ySelected', {
+      selectedY: primary?.id,
+      selectedYAggregate: primary?.aggregates ? selectedYAggregates[primary.id] : undefined,
+      selectedYAggregates,
     });
   }
 
@@ -504,13 +538,23 @@ export class OrganizerButtonComponent implements OnDestroy {
   }
 
   activeYLabel(): string {
+    const multi = this.state?.selectedYAggregates;
+    if (multi && Object.keys(multi).length) {
+      return (this.config.yFields ?? [])
+        .filter(f => multi[f.id] !== undefined)
+        .map(f => this.yLabelWithAggregate(f, multi[f.id]))
+        .join(' + ');
+    }
     const yId = this.state?.selectedY;
     if (!yId) return '';
     const yField = this.config.yFields?.find(f => f.id === yId);
-    const base = yField?.label ?? yId;
+    return this.yLabelWithAggregate(yField, this.state?.selectedYAggregate, yId);
+  }
 
-    if (this.state?.selectedYAggregate) {
-      const agg = yField?.aggregates?.find(a => a.id === this.state!.selectedYAggregate);
+  private yLabelWithAggregate(yField: OrganizerYField | undefined, aggregateId: string | undefined, fallbackId = ''): string {
+    const base = yField?.label ?? fallbackId;
+    if (aggregateId) {
+      const agg = yField?.aggregates?.find(a => a.id === aggregateId);
       return agg ? `${base} · ${agg.label}` : base;
     }
     return base;
@@ -548,7 +592,39 @@ export class OrganizerButtonComponent implements OnDestroy {
   }
 
   hasChartFields(): boolean {
-    return (this.config.xFields?.length ?? 0) > 0 || (this.config.yFields?.length ?? 0) > 0;
+    return (this.config.xFields?.length ?? 0) > 0
+      || (this.config.yFields?.length ?? 0) > 0;
+  }
+
+  /** Séries rattachées à l'indicateur : celles de l'agrégat actif, sinon du premier agrégat (ou du champ simple). */
+  yScopeSeries(yField: OrganizerYField): OrganizerSeriesField[] {
+    if (yField.aggregates?.length) {
+      const active = yField.aggregates.find(agg => this.isYAggregateActive(yField.id, agg.id));
+      return active?.series ?? yField.aggregates[0].series ?? [];
+    }
+    return yField.series ?? [];
+  }
+
+  /** Un sous-menu de séries n'apparaît qu'à partir de deux séries rattachées. */
+  hasYSeriesMenu(yField: OrganizerYField): boolean {
+    return this.yScopeSeries(yField).length > 1;
+  }
+
+  /** Entrée « Afficher ce champ » : pour un champ multi, ou un champ simple qui n'a pas d'agrégats. */
+  isYFieldEntry(yField: OrganizerYField): boolean {
+    return !!yField.multi || !yField.aggregates?.length;
+  }
+
+  isSeriesSelected(seriesId: string): boolean {
+    return this.state?.selectedSeries?.includes(seriesId) ?? true;
+  }
+
+  onSeriesToggle(seriesId: string, selected: boolean): void {
+    const all = (this.config.series ?? []).map(s => s.id);
+    const current = this.state?.selectedSeries ?? all;
+    // Conserve l'ordre de la configuration, quel que soit l'ordre des clics
+    const updated = all.filter(id => id === seriesId ? selected : current.includes(id));
+    this.emitChange('seriesToggled', { selectedSeries: updated });
   }
 
   hasChartTypes(): boolean {
@@ -560,11 +636,17 @@ export class OrganizerButtonComponent implements OnDestroy {
   }
 
   isYActive(yFieldId: string): boolean {
+    if (this.isMultiYField(yFieldId)) return this.state?.selectedYAggregates?.[yFieldId] !== undefined;
     return this.state?.selectedY === yFieldId;
   }
 
   isYAggregateActive(yFieldId: string, aggregateId: string): boolean {
+    if (this.isMultiYField(yFieldId)) return this.state?.selectedYAggregates?.[yFieldId] === aggregateId;
     return this.state?.selectedY === yFieldId && this.state?.selectedYAggregate === aggregateId;
+  }
+
+  private isMultiYField(yFieldId: string): boolean {
+    return !!this.config.yFields?.find(f => f.id === yFieldId)?.multi;
   }
 
   isXOptionActive(xFieldId: string, optionId: string): boolean {

@@ -1,4 +1,4 @@
-import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, UNGROUPED_ID } from './timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, UNGROUPED_ID, withGroupTitles } from './timeline-groups';
 
 describe('applyGroupBy', () => {
   const provider: any = { id: () => 1, start: () => 0, group: () => 'ignored' };
@@ -39,6 +39,17 @@ describe('buildGroupsFromItems', () => {
   it('nomme les lanes avec groupLabel', () => {
     const groups = buildGroupsFromItems(items, rows, { groupLabel: (_, row) => row.owner });
     expect(groups).toEqual([{ id: 'a', content: 'Alice' }, { id: 'b', content: 'Bob' }]);
+  });
+});
+
+describe('withGroupTitles', () => {
+  it('reprend le libellé texte en titre, sans écraser un titre explicite ni copier un libellé HTML', () => {
+    const groups = withGroupTitles([
+      { id: 'a', content: 'fr.enedis.Service.method()' },
+      { id: 'b', content: 'Explicite', title: 'Titre' },
+      { id: 'c', content: '<b>Gras</b>' },
+    ]);
+    expect(groups.map(g => g.title)).toEqual(['fr.enedis.Service.method()', 'Titre', undefined]);
   });
 });
 

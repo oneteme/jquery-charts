@@ -2,6 +2,8 @@ import { OrganizerTemplate } from './organizer-config.interface';
 import { OrganizerChartItem, OrganizerChartSection } from './organizer-chart-adapter';
 
 export interface OrganizerChartConfig {
+  /** Séries tracées ; leur `selected` indique celles affichées (multi-sélection). */
+  series?: OrganizerChartSection;
   groups?: OrganizerChartSection;
   indicators?: OrganizerChartSection;
   filters?: OrganizerChartSection;
@@ -12,6 +14,7 @@ export interface OrganizerChartConfig {
 
 export enum OrganizerButtonEventType {
   FIELD_TOGGLED = 'fieldToggled',
+  SERIES_TOGGLED = 'seriesToggled',
   X_SELECTED = 'xSelected',
   Y_SELECTED = 'ySelected',
   GROUP_BY_SELECTED = 'groupBySelected',
@@ -23,6 +26,10 @@ export enum OrganizerButtonEventType {
   CHART_TYPE_SELECTED = 'chartTypeSelected',
   RESET = 'reset',
   VIEW_SWITCHED = 'viewSwitched'
+}
+
+export function getSeriesItems(config: OrganizerChartConfig | null | undefined): OrganizerChartItem[] {
+  return config?.series?.items ?? [];
 }
 
 export function getGroupItems(config: OrganizerChartConfig | null | undefined): OrganizerChartItem[] {

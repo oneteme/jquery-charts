@@ -50,6 +50,30 @@ jquery-timeline {
     align-items: center;
     gap: 6px;
   }
+  // Bouton de ré-ouverture du panneau de filtres (même rendu que `.slice-expand-btn` de jquery-table)
+  .jqt-timeline-filter-expand-btn {
+    flex-shrink: 0;
+    width: tok(toolbar-control-height, 34px, jqt-toolbar-control-height);
+    height: tok(toolbar-control-height, 34px, jqt-toolbar-control-height);
+    border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+    border-radius: 8px;
+    background: tok(bg, #ffffff, jqt-surface-color);
+    color: tok(text-color, #111827, jqt-text-color);
+    padding: 0;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    &:hover { border-color: tok(text-muted-color, #9ca3af, jqt-text-muted); }
+  }
+  .jqt-timeline-filter-expand-mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    line-height: 1;
+  }
   .jqt-timeline-search {
     display: inline-flex;
     align-items: center;
@@ -132,42 +156,107 @@ jquery-timeline {
     gap: 6px;
   }
 
-  // Panneau « Filtrer par » (slice-panel de jquery-organizer) à gauche de la timeline
+  // Panneau « Filtrer par » (slice-panel de jquery-organizer) à gauche de la timeline.
+  // Largeur animée à l'ouverture/fermeture. Hauteur étirée sur la ligne (comme jquery-table) : le corps du
+  // panneau reste dimensionné par son contenu et ne s'écrase jamais à 0 dans un conteneur à hauteur auto.
   .jqt-timeline-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    column-gap: 12px;
+    display: flex;
+    align-items: stretch;
     min-width: 0;
-
-    &.has-filters {
-      grid-template-columns:
-        minmax(var(--jqt-slice-panel-min-width, 155px), var(--jqt-slice-panel-max-width, 190px))
-        minmax(0, 1fr);
-      min-height: 240px;
-    }
-    &.has-filters.filters-collapsed { grid-template-columns: 40px minmax(0, 1fr); }
   }
   .jqt-timeline-filters {
-    position: relative;
-    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    width: var(--jqt-slice-panel-max-width, 190px);
+    min-width: var(--jqt-slice-panel-min-width, 155px);
+    margin-right: 12px;
+    overflow: hidden;
+    transition:
+      width 150ms ease-out,
+      min-width 150ms ease-out,
+      margin-right 150ms ease-out,
+      opacity 150ms ease-out,
+      visibility 150ms;
 
-    slice-panel {
-      position: absolute;
-      inset: 0;
+    &.is-collapsed {
+      width: 0;
+      min-width: 0;
+      margin-right: 0;
+      opacity: 0;
+      visibility: hidden;
     }
   }
+  .jqt-timeline-filters > slice-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  // Colonne droite du layout : toolbar + zone principale (même rôle que `.table-shell` dans jquery-table)
+  .jqt-timeline-shell {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
   .jqt-timeline-main {
+    position: relative;
     min-width: 0;
     display: flex;
     flex-direction: column;
   }
+  // Conteneur néomorphique fixe en haut à droite de la timeline (reste en place pendant le défilement vertical) :
+  // bouton « retour en haut », séparateur, bouton « aller en bas ». Même rayon que la timeline.
+  .jqt-timeline-scroll-nav {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    padding: 4px;
+    border-radius: tok(border-radius, 6px);
+    background: tok(scroll-nav-bg, #eef1f6, jqt-surface-alt-color);
+    box-shadow: 4px 4px 10px rgba(163, 177, 198, 0.6), -4px -4px 10px rgba(255, 255, 255, 0.9);
+  }
+  .jqt-timeline-scroll-nav-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: tok(text-color, #111827, jqt-text-color);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 
+    &:hover { background: rgba(0, 0, 0, 0.06); }
+    &:focus-visible { outline: 2px solid tok(text-muted-color, #9ca3af, jqt-text-muted); outline-offset: 1px; }
+  }
+  .jqt-timeline-scroll-nav-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    line-height: 1;
+  }
+  .jqt-timeline-scroll-nav-separator {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background: tok(border-color, #d1d5db, jqt-border-color);
+  }
   .vis-timeline {
     border-color: tok(border-color, #e5e7eb, jqt-border-color);
     background: tok(bg, #ffffff, jqt-surface-color);
     color: tok(text-color, #111827, jqt-text-color);
     font-family: inherit;
     font-size: tok(font-size, 12px);
+    // `overflow: hidden` : les panneaux internes (axe, groupes, grille) sont clippés par les angles arrondis.
+    // Les tooltips restent dans la timeline (`overflowMethod: 'cap'`).
+    border-radius: tok(border-radius, 6px);
+    overflow: hidden;
   }
 
   // Axe, grille et libellés de groupes
@@ -175,6 +264,11 @@ jquery-timeline {
     &.vis-bottom, &.vis-top, &.vis-center, &.vis-left, &.vis-right {
       border-color: tok(border-color, #e5e7eb, jqt-border-color);
     }
+    // Le contour extérieur est porté par `.vis-timeline` : les bordures posées sur un bord du conteneur
+    // sont retirées (sinon elles se doublent). Les séparateurs internes (labels / contenu, axe) restent.
+    &.vis-left { border-top-width: 0; }
+    &.vis-center { border-top-width: 0; border-right-width: 0; }
+    &.vis-bottom { border-right-width: 0; }
   }
   .vis-time-axis {
     .vis-text { color: tok(text-secondary-color, #6b7280, jqt-text-secondary); }
@@ -183,7 +277,29 @@ jquery-timeline {
   .vis-labelset .vis-label {
     color: tok(text-color, #111827, jqt-text-color);
     border-color: tok(border-color, #e5e7eb, jqt-border-color);
-    .vis-inner { padding: 4px 8px; }
+    // Largeur de colonne bornée : un libellé trop long est tronqué (le libellé complet est dans le `title` du groupe).
+    .vis-inner {
+      box-sizing: border-box;
+      max-width: tok(group-label-max-width, 160px);
+      padding: 4px 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      // Icône Material Symbols dans un libellé de lane (`<i>nom_icone</i>`) : les attributs HTML sont filtrés par vis-timeline.
+      > i {
+        font-family: 'Material Symbols Outlined';
+        font-style: normal;
+        font-size: 16px;
+        line-height: 1;
+        vertical-align: middle;
+        margin-right: 4px;
+      }
+    }
+    // Le chevron de regroupement (vis) est aligné sur la ligne de base et descend sous le libellé : on l'aligne en haut sur une hauteur de ligne égale à celle du libellé.
+    &.vis-nesting-group:before {
+      vertical-align: top;
+      line-height: 1.85em;
+    }
   }
   .vis-foreground .vis-group { border-color: tok(border-color, #e5e7eb, jqt-border-color); }
 
@@ -243,10 +359,14 @@ jquery-timeline .vis-tooltip {
   background: tok(tooltip-bg, #ffffff, jqt-surface-color);
   color: tok(tooltip-color, #111827, jqt-text-color);
   border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
-  border-radius: 6px;
+  border-radius: tok(border-radius, 6px);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
   padding: 6px 10px;
   font-family: inherit;
   font-size: tok(font-size, 12px);
+  // vis met `nowrap` : un message long élargissait le tooltip au-delà du viewport
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: min(420px, calc(100vw - 16px));
   line-height: 1.4;
 }

@@ -21,6 +21,11 @@ jquery-timeline.visual-fullscreen {
     flex: 1 1 auto;
     min-height: 0;
   }
+  .jqt-timeline-shell,
+  .jqt-timeline-main {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
   .jqt-timeline-main > .jqt-timeline-host {
     flex: 1 1 auto;
     min-height: 0;

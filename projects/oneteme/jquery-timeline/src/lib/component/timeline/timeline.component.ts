@@ -3,6 +3,8 @@ import {
   HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
 import { NgIf } from '@angular/common';
+import { OverlayContainer } from '@angular/cdk/overlay';
+import { MatIconModule } from '@angular/material/icon';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
 import { OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelComponent } from '@oneteme/jquery-organizer';
 import { DataSet } from 'vis-data';
@@ -11,7 +13,7 @@ import {
   TimelineFieldDef, TimelineFilterDef, TimelineGroupByDef, TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
-import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups } from '../../service/timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, withGroupTitles } from '../../service/timeline-groups';
 import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
@@ -25,13 +27,28 @@ import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token'
 import { buildTimelineCsv, downloadCsv } from '../../service/timeline-export';
 import { TimelinePreferencesManager } from '../../service/timeline-preferences';
 
+// `overflowMethod: 'cap'` : la timeline clippe son contenu (angles arrondis), le tooltip reste donc à l'intérieur
 const DEFAULT_OPTIONS: TimelineOptions = {
-  tooltip: { followMouse: true },
+  tooltip: { followMouse: true, overflowMethod: 'cap' },
+  // Avec l'orientation « bottom » (défaut vis), chaque croissance du contenu décale le scroll vers le bas.
+  orientation: { item: 'top' },
 };
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
 const STATUS_MESSAGE_MS = 4000;
 /** Délai minimal entre deux rechargements du windowing pendant un déplacement de la plage. */
 const WINDOWING_REFRESH_MS = 150;
+/** Durée des animations de défilement vertical (retour en haut ou en bas). */
+const SCROLL_DURATION_MS = 400;
+
+/**
+ * Défilement vertical interne de vis-timeline, absent des typings. L'offset est négatif ou nul : 0 = tout en haut.
+ */
+interface VisVerticalScroll {
+  readonly props: { scrollTopMin: number };
+  _getScrollTop(): number;
+  _setScrollTop(scrollTop: number): number;
+  _redraw(): void;
+}
 
 /** Chemins (`cluster.maxItems`) de toutes les options, pour détecter celles qu'une nouvelle config retire. */
 function collectOptionPaths(value: unknown, prefix = '', paths = new Set<string>()): Set<string> {
@@ -63,7 +80,7 @@ function sameEntry(a: object, b: object): boolean {
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgIf, TimelineOrganizerButtonComponent, SlicePanelComponent],
+  imports: [NgIf, MatIconModule, TimelineOrganizerButtonComponent, SlicePanelComponent],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -87,6 +104,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   @HostBinding('class.visual-fullscreen') isFullscreen = false;
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLElement>;
+  @ViewChild(SlicePanelComponent) private slicePanelRef?: SlicePanelComponent<T>;
 
   /** Saisie en cours dans la barre de recherche. */
   searchQuery = '';
@@ -102,8 +120,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   organizerState: OrganizerState = {};
   /** Message transitoire (enregistrement / réinitialisation des préférences). */
   statusMessage: string | null = null;
+  /** Boutons « retour en haut » / « aller en bas » : affichés après un déplacement vertical de l'utilisateur, selon la position. */
+  showScrollTop = false;
+  showScrollBottom = false;
 
   private timeline?: Timeline;
+  private scrollFrame?: number;
+  /** Vrai dès que l'utilisateur a déplacé la timeline verticalement (réinitialisé au montage). */
+  private verticalMoved = false;
   private readonly items = new DataSet<DataItem>();
   private readonly groups = new DataSet<DataGroup>();
   private rows = new Map<TimelineId, T>();
@@ -118,7 +142,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private lastInitialFilters: string | undefined;
   private fieldDefs: TimelineFieldDef<T>[] = [];
   private fieldSignature: string | undefined;
-  private visibleFields = new Set<string>();
+  /** Champ affiché dans la barre et le tooltip : toujours un seul, `null` si la config n'en définit aucun. */
+  private selectedField: string | null = null;
   private groupByKey: string | null = null;
   private lastDefaultGroupBy: string | undefined;
   private preferences: TimelinePreferencesManager | null = null;
@@ -148,6 +173,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Textes de l'interface : défauts français surchargés par `JQTL_I18N`. */
   readonly i18n: JqtlI18n = resolveTimelineI18n(inject(JQTL_I18N, { optional: true }));
+  private readonly overlayContainer = inject(OverlayContainer);
 
   constructor(
     private readonly zone: NgZone,
@@ -161,7 +187,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   get showExport(): boolean { return this.config?.export?.enabled === true; }
   get showPreferences(): boolean { return this.config?.preferences?.enabled === true && !!this.config.preferences.id; }
   get showOrganizer(): boolean { return this.config?.organizer?.enabled === true || this.showExport || this.showPreferences; }
-  get showToolbar(): boolean { return this.showSearchBar || this.showOrganizer; }
+  get showToolbar(): boolean { return this.showSearchBar || this.showOrganizer || this.showFilterExpandBtn; }
+  /** Panneau demandé : au moins un filtre coché dans l'Organizer (sélection initiale, préférences ou choix manuel). */
+  get filtersOpen(): boolean { return this.filterDefs.some(def => !this.hiddenFilters.has(def.key)); }
+  get filtersVisible(): boolean { return this.showFilters && this.filtersOpen && !this.filtersCollapsed; }
+  get showFilterExpandBtn(): boolean { return this.showFilters && this.filtersOpen && this.filtersCollapsed; }
   get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
 
   get searchPlaceholder(): string { return this.config?.search?.placeholder ?? this.i18n.searchPlaceholder; }
@@ -224,8 +254,20 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     clearInterval(this.progressTimer);
     if (this.resizeFrame !== undefined) cancelAnimationFrame(this.resizeFrame);
     this.resizeObserver?.disconnect();
+    this.stopScrollAnimation();
     this.timeline?.destroy();
     this.timeline = undefined;
+    if (this.isFullscreen) this.attachOverlays(false);
+  }
+
+  /**
+   * En plein écran, seul l'élément plein écran est affiché : les menus CDK (organizer) doivent donc
+   * être rattachés à l'intérieur, sinon ils sont invisibles et non cliquables.
+   */
+  private attachOverlays(fullscreen: boolean): void {
+    const container = this.overlayContainer.getContainerElement();
+    const target = fullscreen ? this.el.nativeElement : document.body;
+    if (container.parentElement !== target) target.appendChild(container);
   }
 
   /** Recalcule la timeline depuis `data` et `config` : à appeler après une mutation en place, que OnPush ne détecte pas. */
@@ -277,8 +319,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const active = FullscreenManager.isActive(this.el.nativeElement);
     if (active === this.isFullscreen) return;
     this.isFullscreen = active;
+    this.attachOverlays(active);
     this.zone.runOutsideAngular(() => {
-      this.timeline?.setOptions(this.buildOptions());
+      this.applyOptions();
       this.timeline?.redraw();
     });
     this.refreshOrganizer();
@@ -287,9 +330,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   onOrganizerViewChange(event: OrganizerButtonEvent): void {
     if (event.type === 'fieldToggled') {
-      const visible = new Set(event.state.visibleFields ?? []);
-      this.visibleFields = new Set(this.fieldDefs.filter(f => visible.has(f.key)).map(f => f.key));
-      this.refreshAndRender();
+      this.selectField(event.state.visibleFields ?? []);
     } else if (event.type === 'groupBySelected') {
       const key = event.state.selectedGroupBy ?? null;
       this.setGroupBy(key === this.groupByKey ? null : key);
@@ -311,6 +352,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   onFilterPanelCollapse(collapsed: boolean): void {
     this.filtersCollapsed = collapsed;
     this.cdr.markForCheck();
+  }
+
+  /** Bouton de la toolbar : rouvre le panneau replié (l'état est propagé par `collapsedChange`). */
+  expandFilterPanel(): void {
+    this.slicePanelRef?.togglePanel();
   }
 
   /** Affiche ou retire des filtres du panneau ; la sélection d'un filtre retiré est abandonnée. */
@@ -383,7 +429,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       onPreferencesClear: () => this.clearPreferences(),
     };
     this.organizerState = {
-      visibleFields: this.fieldDefs.filter(f => this.visibleFields.has(f.key)).map(f => f.key),
+      visibleFields: this.selectedField ? [this.selectedField] : [],
       selectedGroupBy: this.groupByKey ?? undefined,
       selectedSlices: this.filterDefs.filter(f => !this.hiddenFilters.has(f.key)).map(f => f.key),
     };
@@ -415,7 +461,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.preferences.save({
       filters: this.cloneSelection(),
       hiddenFilters: [...this.hiddenFilters],
-      fields: [...this.visibleFields],
+      fields: this.selectedField ? [this.selectedField] : [],
       groupBy: this.groupByKey,
     });
     this.hasSavedPreferences = true;
@@ -468,12 +514,15 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.presetPending = true;
     if (saved.fields) {
       const knownFields = new Set(this.fieldDefs.map(f => f.key));
-      this.visibleFields = new Set(saved.fields.filter(key => knownFields.has(key)));
+      this.selectedField = saved.fields.find(key => knownFields.has(key)) ?? this.selectedField;
     }
     this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
   }
 
-  /** Filtres affichés et sélection : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent. */
+  /**
+   * Filtres affichés et sélection : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent.
+   * Un filtre n'est affiché au chargement que s'il a une sélection initiale et n'est pas `hidden`.
+   */
   private applyInitialFilters(force = false): void {
     const defs = resolveFilterDefs(this.config, this.i18n.filterType);
     this.filterDefs = defs;
@@ -485,20 +534,37 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (!defsChanged && !initialChanged) return;
     this.filterSignature = filterSignature;
     this.lastInitialFilters = initialSignature;
-    if (defsChanged) this.hiddenFilters = new Set(defs.filter(d => d.hidden).map(d => d.key));
-    this.filterSelection = sanitizeSelection(initialChanged ? initial : this.filterSelection, defs, this.hiddenFilters);
+    const configHidden = new Set(defs.filter(d => d.hidden).map(d => d.key));
+    this.filterSelection = sanitizeSelection(initialChanged ? initial : this.filterSelection, defs, configHidden);
+    this.hiddenFilters = new Set(defs.filter(d => !this.filterSelection[d.key]).map(d => d.key));
     this.presetPending = true;
   }
 
-  /** Champs affichés : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent. */
+  /** Champ affiché : valeur de la config au premier affichage, puis à chaque fois qu'elle change. */
   private applyInitialFields(force = false): void {
     const defs = this.config?.organizer?.fields ?? [];
     this.fieldDefs = defs;
     const signature = defs.map(f => `${f.key}:${f.visible === false ? 0 : 1}`).join('\u0000');
     if (!force && signature === this.fieldSignature) return;
     this.fieldSignature = signature;
-    this.visibleFields = new Set(defs.filter(f => f.visible !== false).map(f => f.key));
+    this.selectedField = (defs.find(f => f.visible !== false) ?? defs[0])?.key ?? null;
   }
+
+  /**
+   * Sélection unique : le champ nouvellement coché remplace le précédent.
+   * Décocher le champ actif n'a pas d'effet, puisqu'un champ reste toujours sélectionné.
+   */
+  private selectField(requested: string[]): void {
+    const previous = this.selectedField;
+    const next = requested.find(key => key !== previous && this.fieldDefs.some(f => f.key === key));
+    if (next === undefined) {
+      this.refreshOrganizer();
+      return;
+    }
+    this.selectedField = next;
+    this.refreshAndRender();
+  }
+
 
   /** `defaultGroupBy` est appliqué au premier affichage, puis à chaque fois qu'il change. */
   private applyInitialGroupBy(force = false): void {
@@ -530,7 +596,6 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const options = mergeDeep({}, DEFAULT_OPTIONS, this.config?.options ?? {}) as TimelineOptions;
     if (this.isFullscreen) options.height = '100%';
     else if (this.config?.height) options.height = this.config.height;
-    else if (options.height === undefined) options.height = '';
     return options;
   }
 
@@ -553,6 +618,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Crée l'instance vis-timeline (en reprenant `range` si l'appelant n'impose ni `start` ni `end`). */
   private mountTimeline(options: TimelineOptions, range?: { start: Date; end: Date }): void {
+    this.stopScrollAnimation();
+    this.showScrollTop = false;
+    this.showScrollBottom = false;
+    this.verticalMoved = false;
     this.optionPaths = collectOptionPaths(options);
     if (range && options.start === undefined && options.end === undefined) {
       options.start = range.start;
@@ -577,7 +646,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const mapped = mapTimelineItems(provider, this.data, {
       inProgress: this.config.inProgress,
       legendType: this.config.legend?.type,
-      fields: this.fieldDefs.filter(f => this.visibleFields.has(f.key)),
+      fields: this.fieldDefs.filter(f => f.key === this.selectedField),
     });
     this.warnDuplicateIds(mapped.duplicateIds);
     this.rows = mapped.rows;
@@ -630,7 +699,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private syncGroups(): void {
     const groupBy = this.activeGroupBy;
     const fallbackLabel = groupBy?.fallbackLabel ?? this.i18n.groupUnknown;
-    const groups = buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel) : this.config.groups);
+    const groups = withGroupTitles(buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel) : this.config.groups));
     this.hasGroups = groups.length > 0;
     const hideBySearch = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
     const hideByFilters = this.filterPredicate !== null && this.config.organizer?.hideEmptyGroups !== false;
@@ -714,6 +783,81 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.renderItems();
       this.zone.run(() => this.rangeChange.emit({ start: props.start, end: props.end, byUser: props.byUser }));
     });
+    // `scroll` (molette) et `verticalDrag` (glisser) ne sont émis que par l'utilisateur : ils activent la bulle ; `changed` suit chaque redessin
+    timeline.on('scroll', () => this.onUserVerticalMove());
+    timeline.on('verticalDrag', () => this.onUserVerticalMove());
+    timeline.on('changed', () => this.updateScrollTopVisibility());
+  }
+
+  private onUserVerticalMove(): void {
+    this.stopScrollAnimation();
+    this.verticalMoved = true;
+    this.updateScrollTopVisibility();
+  }
+
+  /**
+   * Affiche les boutons de défilement une fois que l'utilisateur a déplacé la timeline verticalement : « retour en haut »
+   * tant qu'elle n'est pas tout en haut, « aller en bas » tant qu'elle n'est pas tout en bas. Le décalage automatique de vis
+   * lors de la croissance du contenu ne les active donc pas.
+   */
+  private updateScrollTopVisibility(): void {
+    const vertical = this.timeline ? this.verticalScroll : undefined;
+    const offset = vertical?.getScrollTop() ?? 0;
+    const visible = this.verticalMoved && offset < 0;
+    const bottomVisible = this.verticalMoved && offset > (vertical?.getScrollTopMin() ?? 0);
+    if (visible === this.showScrollTop && bottomVisible === this.showScrollBottom) return;
+    this.zone.run(() => {
+      this.showScrollTop = visible;
+      this.showScrollBottom = bottomVisible;
+      this.cdr.markForCheck();
+    });
+  }
+
+  /** Ramène la timeline tout en haut par une animation (ease-out). */
+  scrollToTop(): void {
+    this.animateVerticalScroll(() => 0);
+  }
+
+  /** Amène la timeline tout en bas par une animation (ease-out). */
+  scrollToBottom(): void {
+    this.animateVerticalScroll(() => this.verticalScroll.getScrollTopMin());
+  }
+
+  /**
+   * Anime le défilement vertical vers `target`. La cible est relue à chaque frame : vis finalise la hauteur du contenu
+   * pendant les redessins, donc le bas de la timeline peut encore évoluer pendant l'animation.
+   */
+  private animateVerticalScroll(target: () => number): void {
+    if (!this.timeline) return;
+    this.stopScrollAnimation();
+    const vertical = this.verticalScroll;
+    const from = vertical.getScrollTop();
+    const startedAt = performance.now();
+    const step = (now: number): void => {
+      const progress = Math.min(Math.max((now - startedAt) / SCROLL_DURATION_MS, 0), 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const to = target();
+      vertical.setScrollTop(from + (to - from) * eased);
+      vertical.redraw();
+      this.scrollFrame = progress < 1 ? requestAnimationFrame(step) : undefined;
+    };
+    this.scrollFrame = requestAnimationFrame(step);
+  }
+
+  private stopScrollAnimation(): void {
+    if (this.scrollFrame === undefined) return;
+    cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = undefined;
+  }
+
+  private get verticalScroll(): { getScrollTop(): number; getScrollTopMin(): number; setScrollTop(value: number): void; redraw(): void } {
+    const timeline = this.timeline as unknown as VisVerticalScroll;
+    return {
+      getScrollTop: () => timeline._getScrollTop(),
+      getScrollTopMin: () => timeline.props.scrollTopMin,
+      setScrollTop: value => timeline._setScrollTop(value),
+      redraw: () => timeline._redraw(),
+    };
   }
 
   /** Pendant un déplacement de la plage, recharge les items visibles au plus toutes les `WINDOWING_REFRESH_MS`. */
