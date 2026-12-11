@@ -300,7 +300,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.isFullscreen = active;
     this.attachOverlays(active);
     this.zone.runOutsideAngular(() => {
-      this.timeline?.setOptions(this.buildOptions());
+      this.applyOptions();
       this.timeline?.redraw();
     });
     this.refreshOrganizer();

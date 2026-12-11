@@ -530,5 +530,15 @@ describe('TimelineComponent', () => {
       component.onFullscreenChange();
       expect(overlay.parentElement).toBe(document.body);
     });
+
+    it('rétablit la hauteur automatique de la timeline à la sortie du plein écran', () => {
+      create({ ...baseConfig(), height: undefined }, [task(1)]);
+      spyOn(FullscreenManager, 'isActive').and.returnValue(true);
+      component.onFullscreenChange();
+      expect(internals().timeline.options.height).toBe('100%');
+      (FullscreenManager.isActive as jasmine.Spy).and.returnValue(false);
+      component.onFullscreenChange();
+      expect(internals().timeline.options.height).toBeUndefined();
+    });
   });
 });
