@@ -286,6 +286,11 @@ jquery-timeline {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    // Le chevron de regroupement (vis) est aligné sur la ligne de base et descend sous le libellé : on l'aligne en haut sur une hauteur de ligne égale à celle du libellé.
+    &.vis-nesting-group:before {
+      vertical-align: top;
+      line-height: 1.85em;
+    }
   }
   .vis-foreground .vis-group { border-color: tok(border-color, #e5e7eb, jqt-border-color); }
 
