@@ -239,6 +239,7 @@ jquery-timeline {
 | --- | --- |
 | Surface, texte | `bg`, `text-color`, `text-secondary-color`, `text-muted-color`, `font-size` |
 | Bordures, grille | `border-color`, `grid-color`, `border-radius` (6px par défaut) |
+| Groupes | `group-label-max-width` (160px par défaut, libellé tronqué au-delà, texte complet au survol) |
 | Items | `item-bg`, `item-color`, `item-border-color`, `background-item-bg`, `selected-border-color`, `selected-ring-color` |
 | Erreurs, en cours | `error-color`, `warning-color`, `in-progress-stripe` |
 | Temps | `custom-time-color`, `current-time-color` |

@@ -235,7 +235,15 @@ jquery-timeline {
   .vis-labelset .vis-label {
     color: tok(text-color, #111827, jqt-text-color);
     border-color: tok(border-color, #e5e7eb, jqt-border-color);
-    .vis-inner { padding: 4px 8px; }
+    // Largeur de colonne bornée : un libellé trop long est tronqué (le libellé complet est dans le `title` du groupe).
+    .vis-inner {
+      box-sizing: border-box;
+      max-width: tok(group-label-max-width, 160px);
+      padding: 4px 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
   .vis-foreground .vis-group { border-color: tok(border-color, #e5e7eb, jqt-border-color); }
 

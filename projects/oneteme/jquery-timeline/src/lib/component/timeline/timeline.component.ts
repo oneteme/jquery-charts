@@ -13,7 +13,7 @@ import {
   TimelineFieldDef, TimelineFilterDef, TimelineGroupByDef, TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
-import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups } from '../../service/timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, withGroupTitles } from '../../service/timeline-groups';
 import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
@@ -674,7 +674,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private syncGroups(): void {
     const groupBy = this.activeGroupBy;
     const fallbackLabel = groupBy?.fallbackLabel ?? this.i18n.groupUnknown;
-    const groups = buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel) : this.config.groups);
+    const groups = withGroupTitles(buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel) : this.config.groups));
     this.hasGroups = groups.length > 0;
     const hideBySearch = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
     const hideByFilters = this.filterPredicate !== null && this.config.organizer?.hideEmptyGroups !== false;

@@ -44,6 +44,18 @@ export function buildGroupsFromItems<T>(
 }
 
 /**
+ * Ajoute un `title` (survol natif) aux libellés texte sans titre : un libellé tronqué reste lisible en entier.
+ * Les libellés HTML ne sont pas copiés, la balise apparaîtrait telle quelle dans le survol.
+ */
+export function withGroupTitles<G extends DataGroup>(groups: readonly G[]): G[] {
+  return groups.map(group =>
+    typeof group.content === 'string' && group.title === undefined && !group.content.includes('<')
+      ? { ...group, title: group.content }
+      : group,
+  );
+}
+
+/**
  * Transforme des groupes déclarés à plat (avec `parent`) en groupes vis-timeline :
  * `nestedGroups` est renseigné sur les parents et `treeLevel` sur tous les groupes
  * dès qu'une hiérarchie existe. Les valeurs explicites de l'appelant restent prioritaires.
