@@ -30,6 +30,8 @@ export interface JqtlI18n {
   filterType: string;
   /** Libellé de la lane des items sans groupe, quand un regroupement est actif. */
   groupUnknown: string;
+  /** Message affiché pendant le chargement des données (`isLoading`). */
+  loadingState: string;
   /** Message quand aucune donnée n'est fournie. */
   emptyState: string;
   /** Message quand la recherche ou les filtres ne laissent aucun item. */
@@ -57,6 +59,7 @@ export const JQTL_I18N_DEFAULTS: JqtlI18n = {
   scrollBottomTitle: 'Aller en bas',
   filterType: 'Type',
   groupUnknown: 'Non renseigné',
+  loadingState: 'Chargement en cours...',
   emptyState: 'Aucune donnée',
   noResults: 'Aucun résultat',
   preferencesSaved: 'Vue enregistrée.',

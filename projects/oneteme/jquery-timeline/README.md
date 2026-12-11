@@ -84,6 +84,7 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 | --- | --- | --- |
 | `config` | `TimelineProvider<T>` | Configuration (obligatoire). |
 | `data` | `T[] \| null \| undefined` | Lignes sources. `null` / `undefined` : pas encore chargées (aucun message « vide »). |
+| `isLoading` | `boolean` | `true` pendant le chargement : affiche « Chargement en cours... » à la place du message vide (défaut : `false`). |
 
 ### Outputs
 
@@ -218,7 +219,7 @@ import { JQTL_I18N } from '@oneteme/jquery-timeline';
 providers: [{ provide: JQTL_I18N, useValue: { searchPlaceholder: 'Search…', emptyState: 'No data', noResults: 'No result' } }]
 ```
 
-Clés : `searchPlaceholder`, `searchClear`, `searchCount`, `filtersLabel`, `filterType`, `groupUnknown`, `emptyState`, `noResults`, `preferencesSaved`, `preferencesCleared`, `exportId`, `exportLabel`, `exportStart`, `exportEnd`, `exportGroup`, `exportType`.
+Clés : `searchPlaceholder`, `searchClear`, `searchCount`, `filtersLabel`, `filterType`, `groupUnknown`, `loadingState`, `emptyState`, `noResults`, `preferencesSaved`, `preferencesCleared`, `exportId`, `exportLabel`, `exportStart`, `exportEnd`, `exportGroup`, `exportType`.
 Seules les clés fournies remplacent les défauts (français). Les libellés d'axe sont gérés par vis-timeline (`options.locale`).
 
 ## Personnalisation visuelle
