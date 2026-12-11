@@ -200,11 +200,53 @@ jquery-timeline {
     min-height: 0;
   }
   .jqt-timeline-main {
+    position: relative;
     min-width: 0;
     display: flex;
     flex-direction: column;
   }
+  // Conteneur néomorphique fixe en haut à droite de la timeline (reste en place pendant le défilement vertical) :
+  // bouton « retour en haut », séparateur, bouton « aller en bas ». Même rayon que la timeline.
+  .jqt-timeline-scroll-nav {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    padding: 4px;
+    border-radius: tok(border-radius, 6px);
+    background: tok(scroll-nav-bg, #eef1f6, jqt-surface-alt-color);
+    box-shadow: 4px 4px 10px rgba(163, 177, 198, 0.6), -4px -4px 10px rgba(255, 255, 255, 0.9);
+  }
+  .jqt-timeline-scroll-nav-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: tok(text-color, #111827, jqt-text-color);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 
+    &:hover { background: rgba(0, 0, 0, 0.06); }
+    &:focus-visible { outline: 2px solid tok(text-muted-color, #9ca3af, jqt-text-muted); outline-offset: 1px; }
+  }
+  .jqt-timeline-scroll-nav-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    line-height: 1;
+  }
+  .jqt-timeline-scroll-nav-separator {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background: tok(border-color, #d1d5db, jqt-border-color);
+  }
   .vis-timeline {
     border-color: tok(border-color, #e5e7eb, jqt-border-color);
     background: tok(bg, #ffffff, jqt-surface-color);

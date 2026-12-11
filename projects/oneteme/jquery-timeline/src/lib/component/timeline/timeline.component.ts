@@ -30,11 +30,25 @@ import { TimelinePreferencesManager } from '../../service/timeline-preferences';
 // `overflowMethod: 'cap'` : la timeline clippe son contenu (angles arrondis), le tooltip reste donc à l'intérieur
 const DEFAULT_OPTIONS: TimelineOptions = {
   tooltip: { followMouse: true, overflowMethod: 'cap' },
+  // Avec l'orientation « bottom » (défaut vis), chaque croissance du contenu décale le scroll vers le bas.
+  orientation: { item: 'top' },
 };
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
 const STATUS_MESSAGE_MS = 4000;
 /** Délai minimal entre deux rechargements du windowing pendant un déplacement de la plage. */
 const WINDOWING_REFRESH_MS = 150;
+/** Durée des animations de défilement vertical (retour en haut ou en bas). */
+const SCROLL_DURATION_MS = 400;
+
+/**
+ * Défilement vertical interne de vis-timeline, absent des typings. L'offset est négatif ou nul : 0 = tout en haut.
+ */
+interface VisVerticalScroll {
+  readonly props: { scrollTopMin: number };
+  _getScrollTop(): number;
+  _setScrollTop(scrollTop: number): number;
+  _redraw(): void;
+}
 
 /** Chemins (`cluster.maxItems`) de toutes les options, pour détecter celles qu'une nouvelle config retire. */
 function collectOptionPaths(value: unknown, prefix = '', paths = new Set<string>()): Set<string> {
@@ -106,8 +120,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   organizerState: OrganizerState = {};
   /** Message transitoire (enregistrement / réinitialisation des préférences). */
   statusMessage: string | null = null;
+  /** Boutons « retour en haut » / « aller en bas » : affichés après un déplacement vertical de l'utilisateur, selon la position. */
+  showScrollTop = false;
+  showScrollBottom = false;
 
   private timeline?: Timeline;
+  private scrollFrame?: number;
+  /** Vrai dès que l'utilisateur a déplacé la timeline verticalement (réinitialisé au montage). */
+  private verticalMoved = false;
   private readonly items = new DataSet<DataItem>();
   private readonly groups = new DataSet<DataGroup>();
   private rows = new Map<TimelineId, T>();
@@ -234,6 +254,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     clearInterval(this.progressTimer);
     if (this.resizeFrame !== undefined) cancelAnimationFrame(this.resizeFrame);
     this.resizeObserver?.disconnect();
+    this.stopScrollAnimation();
     this.timeline?.destroy();
     this.timeline = undefined;
     if (this.isFullscreen) this.attachOverlays(false);
@@ -597,6 +618,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Crée l'instance vis-timeline (en reprenant `range` si l'appelant n'impose ni `start` ni `end`). */
   private mountTimeline(options: TimelineOptions, range?: { start: Date; end: Date }): void {
+    this.stopScrollAnimation();
+    this.showScrollTop = false;
+    this.showScrollBottom = false;
+    this.verticalMoved = false;
     this.optionPaths = collectOptionPaths(options);
     if (range && options.start === undefined && options.end === undefined) {
       options.start = range.start;
@@ -758,6 +783,81 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.renderItems();
       this.zone.run(() => this.rangeChange.emit({ start: props.start, end: props.end, byUser: props.byUser }));
     });
+    // `scroll` (molette) et `verticalDrag` (glisser) ne sont émis que par l'utilisateur : ils activent la bulle ; `changed` suit chaque redessin
+    timeline.on('scroll', () => this.onUserVerticalMove());
+    timeline.on('verticalDrag', () => this.onUserVerticalMove());
+    timeline.on('changed', () => this.updateScrollTopVisibility());
+  }
+
+  private onUserVerticalMove(): void {
+    this.stopScrollAnimation();
+    this.verticalMoved = true;
+    this.updateScrollTopVisibility();
+  }
+
+  /**
+   * Affiche les boutons de défilement une fois que l'utilisateur a déplacé la timeline verticalement : « retour en haut »
+   * tant qu'elle n'est pas tout en haut, « aller en bas » tant qu'elle n'est pas tout en bas. Le décalage automatique de vis
+   * lors de la croissance du contenu ne les active donc pas.
+   */
+  private updateScrollTopVisibility(): void {
+    const vertical = this.timeline ? this.verticalScroll : undefined;
+    const offset = vertical?.getScrollTop() ?? 0;
+    const visible = this.verticalMoved && offset < 0;
+    const bottomVisible = this.verticalMoved && offset > (vertical?.getScrollTopMin() ?? 0);
+    if (visible === this.showScrollTop && bottomVisible === this.showScrollBottom) return;
+    this.zone.run(() => {
+      this.showScrollTop = visible;
+      this.showScrollBottom = bottomVisible;
+      this.cdr.markForCheck();
+    });
+  }
+
+  /** Ramène la timeline tout en haut par une animation (ease-out). */
+  scrollToTop(): void {
+    this.animateVerticalScroll(() => 0);
+  }
+
+  /** Amène la timeline tout en bas par une animation (ease-out). */
+  scrollToBottom(): void {
+    this.animateVerticalScroll(() => this.verticalScroll.getScrollTopMin());
+  }
+
+  /**
+   * Anime le défilement vertical vers `target`. La cible est relue à chaque frame : vis finalise la hauteur du contenu
+   * pendant les redessins, donc le bas de la timeline peut encore évoluer pendant l'animation.
+   */
+  private animateVerticalScroll(target: () => number): void {
+    if (!this.timeline) return;
+    this.stopScrollAnimation();
+    const vertical = this.verticalScroll;
+    const from = vertical.getScrollTop();
+    const startedAt = performance.now();
+    const step = (now: number): void => {
+      const progress = Math.min(Math.max((now - startedAt) / SCROLL_DURATION_MS, 0), 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const to = target();
+      vertical.setScrollTop(from + (to - from) * eased);
+      vertical.redraw();
+      this.scrollFrame = progress < 1 ? requestAnimationFrame(step) : undefined;
+    };
+    this.scrollFrame = requestAnimationFrame(step);
+  }
+
+  private stopScrollAnimation(): void {
+    if (this.scrollFrame === undefined) return;
+    cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = undefined;
+  }
+
+  private get verticalScroll(): { getScrollTop(): number; getScrollTopMin(): number; setScrollTop(value: number): void; redraw(): void } {
+    const timeline = this.timeline as unknown as VisVerticalScroll;
+    return {
+      getScrollTop: () => timeline._getScrollTop(),
+      getScrollTopMin: () => timeline.props.scrollTopMin,
+      setScrollTop: value => timeline._setScrollTop(value),
+      redraw: () => timeline._redraw(),
+    };
   }
 
   /** Pendant un déplacement de la plage, recharge les items visibles au plus toutes les `WINDOWING_REFRESH_MS`. */

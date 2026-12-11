@@ -541,4 +541,79 @@ describe('TimelineComponent', () => {
       expect(internals().timeline.options.height).toBeUndefined();
     });
   });
+
+  describe('boutons de défilement vertical', () => {
+    // une ligne par item : la hauteur du contenu dépasse la vue de 300px et permet de défiler
+    const rows = () => Array.from({ length: 40 }, (_, i) => `row${i}`);
+    const manyRows = (): Task[] => rows().map((lane, i) => task(i + 1, 'build', lane));
+    const scrollableConfig = (): TimelineProvider<Task> => ({ ...baseConfig(), groups: rows().map(id => ({ id, content: id })) });
+    // évènement émis par vis lors d'un glisser de l'utilisateur
+    const userDragsVertically = () => internals().timeline.body.emitter.emit('verticalDrag');
+    const scrollTop = () => internals().timeline._getScrollTop();
+    const scrollTopMin = () => internals().timeline.props.scrollTopMin;
+    // l'utilisateur défile vers le bas de 100px (vis ne redessine pas tout seul)
+    const userScrollsDown = () => {
+      internals().timeline._setScrollTop(scrollTop() - 100);
+      internals().timeline._redraw();
+      userDragsVertically();
+      fixture.detectChanges();
+    };
+
+    async function mountScrollable(): Promise<void> {
+      create(scrollableConfig(), manyRows());
+      await fixture.whenStable();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      internals().timeline._redraw();
+      fixture.detectChanges();
+    }
+
+    it('démarre en haut de la timeline sans afficher de bouton', async () => {
+      await mountScrollable();
+      expect(scrollTop()).toBe(0);
+      expect(component.showScrollTop).toBeFalse();
+      expect(component.showScrollBottom).toBeFalse();
+    });
+
+    it('n\'affiche pas le bouton « retour en haut » lorsque la timeline est tout en haut', async () => {
+      await mountScrollable();
+      userDragsVertically();
+      fixture.detectChanges();
+      expect(component.showScrollTop).toBeFalse();
+      expect(component.showScrollBottom).toBeTrue();
+    });
+
+    it('affiche le bouton « retour en haut » après un défilement vers le bas', async () => {
+      await mountScrollable();
+      userScrollsDown();
+      expect(component.showScrollTop).toBeTrue();
+      expect(component.showScrollBottom).toBeTrue();
+      expect(root().querySelector('.jqt-timeline-scroll-nav-btn')).not.toBeNull();
+    });
+
+    it('ramène la timeline tout en haut par une animation puis masque le bouton', async () => {
+      await mountScrollable();
+      userScrollsDown();
+
+      component.scrollToTop();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      fixture.detectChanges();
+
+      expect(scrollTop()).toBe(0);
+      expect(component.showScrollTop).toBeFalse();
+      expect(component.showScrollBottom).toBeTrue();
+    });
+
+    it('amène la timeline tout en bas par une animation puis masque le bouton « aller en bas »', async () => {
+      await mountScrollable();
+      userScrollsDown();
+
+      component.scrollToBottom();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      fixture.detectChanges();
+
+      expect(scrollTop()).toBe(scrollTopMin());
+      expect(component.showScrollBottom).toBeFalse();
+      expect(component.showScrollTop).toBeTrue();
+    });
+  });
 });

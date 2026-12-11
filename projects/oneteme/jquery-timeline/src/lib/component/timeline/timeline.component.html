@@ -51,6 +51,15 @@
     <div class="jqt-timeline-empty" role="status" *ngIf="emptyMessage as message">{{ message }}</div>
     <div class="jqt-timeline-status" role="status" *ngIf="statusMessage">{{ statusMessage }}</div>
     <div #host class="jqt-timeline-host"></div>
+    <div *ngIf="showScrollTop || showScrollBottom" class="jqt-timeline-scroll-nav">
+      <button *ngIf="showScrollTop" type="button" class="jqt-timeline-scroll-nav-btn" [title]="i18n.scrollTopTitle" [attr.aria-label]="i18n.scrollTopTitle" (click)="scrollToTop()">
+        <mat-icon class="jqt-timeline-scroll-nav-icon">arrow_upward</mat-icon>
+      </button>
+      <span *ngIf="showScrollTop && showScrollBottom" class="jqt-timeline-scroll-nav-separator" aria-hidden="true"></span>
+      <button *ngIf="showScrollBottom" type="button" class="jqt-timeline-scroll-nav-btn" [title]="i18n.scrollBottomTitle" [attr.aria-label]="i18n.scrollBottomTitle" (click)="scrollToBottom()">
+        <mat-icon class="jqt-timeline-scroll-nav-icon">arrow_downward</mat-icon>
+      </button>
+    </div>
   </div>
   </div>
 </div>
