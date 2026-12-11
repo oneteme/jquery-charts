@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { field, FullscreenManager } from '@oneteme/jquery-core';
 import { JQTL_I18N } from '../../jqtl-i18n.token';
 import { TimelineProvider } from '../../model/jquery-timeline.model';
@@ -517,6 +518,17 @@ describe('TimelineComponent', () => {
       create(baseConfig(), [task(1)]);
       spyOn(FullscreenManager, 'toggle').and.rejectWith(new Error('refusé'));
       await expectAsync(component.toggleFullscreen()).toBeResolved();
+    });
+
+    it('rattache les overlays CDK à l’élément plein écran uniquement pendant le plein écran', () => {
+      create(baseConfig(), [task(1)]);
+      const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+      spyOn(FullscreenManager, 'isActive').and.returnValue(true);
+      component.onFullscreenChange();
+      expect(overlay.parentElement).toBe(root());
+      (FullscreenManager.isActive as jasmine.Spy).and.returnValue(false);
+      component.onFullscreenChange();
+      expect(overlay.parentElement).toBe(document.body);
     });
   });
 });

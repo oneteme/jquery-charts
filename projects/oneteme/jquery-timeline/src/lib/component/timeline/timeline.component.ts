@@ -3,6 +3,7 @@ import {
   HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
 import { NgIf } from '@angular/common';
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { MatIconModule } from '@angular/material/icon';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
 import { OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelComponent } from '@oneteme/jquery-organizer';
@@ -152,6 +153,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Textes de l'interface : défauts français surchargés par `JQTL_I18N`. */
   readonly i18n: JqtlI18n = resolveTimelineI18n(inject(JQTL_I18N, { optional: true }));
+  private readonly overlayContainer = inject(OverlayContainer);
 
   constructor(
     private readonly zone: NgZone,
@@ -234,6 +236,17 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.resizeObserver?.disconnect();
     this.timeline?.destroy();
     this.timeline = undefined;
+    if (this.isFullscreen) this.attachOverlays(false);
+  }
+
+  /**
+   * En plein écran, seul l'élément plein écran est affiché : les menus CDK (organizer) doivent donc
+   * être rattachés à l'intérieur, sinon ils sont invisibles et non cliquables.
+   */
+  private attachOverlays(fullscreen: boolean): void {
+    const container = this.overlayContainer.getContainerElement();
+    const target = fullscreen ? this.el.nativeElement : document.body;
+    if (container.parentElement !== target) target.appendChild(container);
   }
 
   /** Recalcule la timeline depuis `data` et `config` : à appeler après une mutation en place, que OnPush ne détecte pas. */
@@ -285,6 +298,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const active = FullscreenManager.isActive(this.el.nativeElement);
     if (active === this.isFullscreen) return;
     this.isFullscreen = active;
+    this.attachOverlays(active);
     this.zone.runOutsideAngular(() => {
       this.timeline?.setOptions(this.buildOptions());
       this.timeline?.redraw();
