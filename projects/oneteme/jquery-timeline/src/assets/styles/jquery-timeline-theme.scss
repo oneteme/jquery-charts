@@ -68,9 +68,11 @@ jquery-timeline {
 
     &:hover { border-color: tok(text-muted-color, #9ca3af, jqt-text-muted); }
   }
-  .jqt-timeline-filter-expand-icon {
+  .jqt-timeline-filter-expand-mat-icon {
+    font-size: 18px;
     width: 18px;
     height: 18px;
+    line-height: 1;
   }
   .jqt-timeline-search {
     display: inline-flex;

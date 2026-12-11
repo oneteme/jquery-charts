@@ -3,6 +3,7 @@ import {
   HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
 import { NgIf } from '@angular/common';
+import { MatIconModule } from '@angular/material/icon';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
 import { OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelComponent } from '@oneteme/jquery-organizer';
 import { DataSet } from 'vis-data';
@@ -73,7 +74,7 @@ function sameEntry(a: object, b: object): boolean {
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgIf, TimelineOrganizerButtonComponent, SlicePanelComponent],
+  imports: [NgIf, MatIconModule, TimelineOrganizerButtonComponent, SlicePanelComponent],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
