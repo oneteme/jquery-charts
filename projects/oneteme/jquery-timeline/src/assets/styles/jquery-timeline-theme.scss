@@ -157,13 +157,16 @@ jquery-timeline {
   }
 
   // Panneau « Filtrer par » (slice-panel de jquery-organizer) à gauche de la timeline.
-  // Largeur animée à l'ouverture/fermeture ; hauteur = contenu du panneau (ne suit pas la hauteur de la timeline).
+  // Largeur animée à l'ouverture/fermeture. Hauteur étirée sur la ligne (comme jquery-table) : le corps du
+  // panneau reste dimensionné par son contenu et ne s'écrase jamais à 0 dans un conteneur à hauteur auto.
   .jqt-timeline-layout {
     display: flex;
-    align-items: flex-start;
+    align-items: stretch;
     min-width: 0;
   }
   .jqt-timeline-filters {
+    display: flex;
+    flex-direction: column;
     flex: 0 0 auto;
     width: var(--jqt-slice-panel-max-width, 190px);
     min-width: var(--jqt-slice-panel-min-width, 155px);
@@ -183,6 +186,10 @@ jquery-timeline {
       opacity: 0;
       visibility: hidden;
     }
+  }
+  .jqt-timeline-filters > slice-panel {
+    flex: 1 1 auto;
+    min-height: 0;
   }
   // Colonne droite du layout : toolbar + zone principale (même rôle que `.table-shell` dans jquery-table)
   .jqt-timeline-shell {
