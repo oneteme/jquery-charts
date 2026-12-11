@@ -38,11 +38,14 @@ function readFields<T>(fields: readonly TimelineFieldDef<T>[], row: T, idx: numb
   return fields.map(field => readField(field, row, idx, target)).filter((v): v is FieldValue => v !== null);
 }
 
-/** Remplace le contenu de l'item par la valeur du premier champ renseigné ; le contenu d'origine reste si aucune valeur. */
+/**
+ * Remplace le contenu de l'item par la valeur du champ actif, comme une cellule de tableau :
+ * sans valeur pour la ligne, le libellé est vide. Sans champ affiché dans la barre, le contenu d'origine est conservé.
+ */
 export function decorateContent<T>(content: TimelineContent, fields: readonly TimelineFieldDef<T>[], row: T, idx: number): TimelineContent {
+  if (!fields.some(f => (f.target ?? 'both') !== 'tooltip')) return content;
   const [value] = readFields(fields, row, idx, 'label');
-  if (!value) return content;
-  return escapeHtml(value.text);
+  return value ? escapeHtml(value.text) : '';
 }
 
 /** Ajoute une ligne « libellé : valeur » par champ affiché dans le tooltip d'un item. */

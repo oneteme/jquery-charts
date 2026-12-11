@@ -141,7 +141,7 @@ export interface TimelineLabelledValue {
 
 /**
  * Champ affiché dans le libellé et / ou le tooltip des items (menu « Champs », sélection unique).
- * Le champ sélectionné remplace le contenu de l'item ; le contenu d'origine reste utilisé si la valeur est vide.
+ * Le champ sélectionné remplace le contenu de l'item ; si la valeur est vide pour une ligne, le libellé est vide (comme une cellule de tableau).
  */
 export interface TimelineFieldDef<T = any> {
   /** Identifiant stable (préférences). */
