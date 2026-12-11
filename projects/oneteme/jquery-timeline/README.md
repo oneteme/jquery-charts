@@ -152,13 +152,13 @@ legend: {
 ```
 
 `legend` définit le filtre **« Type »** du panneau « Filtrer par » (il n'y a plus de chips). `entries` fixe libellés et ordre ; les types non listés sont détectés dans les données.
-`key` (défaut `type`), `label` et `icon` personnalisent le filtre. Une ligne sans type n'est jamais écartée par ce filtre.
+`key` (défaut `type`), `label` et `icon` personnalisent le filtre. Une ligne sans type n'est jamais écartée par ce filtre. Le filtre « Type » passe en premier, sauf si `organizer.filters` contient une entrée de même clé : il prend alors sa position.
 
 ### Organizer — `TimelineOrganizerConfig<T>`
 
 Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 
-- **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le libellé est vide, comme une cellule de tableau ;
+- **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le contenu d'origine de l'item (icône, libellé) est conservé ;
 - **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier ;
 - **Filtrer par** : choisit quels filtres (Type + `filters`) apparaissent dans le panneau de gauche ;
 - **Plein écran** (`fullscreen: false` pour le retirer) ;

@@ -18,7 +18,7 @@ describe('resolveFilterDefs', () => {
   it('place le type de la légende en premier, puis organizer.filters sans doublon de clé', () => {
     const defs = resolveFilterDefs<Row>({
       legend: { type: r => r.kind, entries: [{ key: 'test', label: 'Tests' }, { key: 'build' }] },
-      organizer: { filters: [owner, { ...owner, label: 'Doublon' }, { key: 'type', label: 'Autre', value: () => 1 }] },
+      organizer: { filters: [owner, { ...owner, label: 'Doublon' }] },
     }, 'Type');
     expect(defs.map(d => d.key)).toEqual(['type', 'owner']);
     expect(defs[0].keepEmpty).toBeTrue();
@@ -30,6 +30,17 @@ describe('resolveFilterDefs', () => {
   it('retourne une liste vide sans légende ni filtres', () => {
     expect(resolveFilterDefs({}, 'Type')).toEqual([]);
     expect(resolveFilterDefs(null, 'Type')).toEqual([]);
+  });
+
+  it('place le filtre de la légende à la position de l\'entrée organizer.filters de même clé', () => {
+    const legendType = (r: Row) => r.kind;
+    const defs = resolveFilterDefs<Row>({
+      legend: { type: legendType },
+      organizer: { filters: [owner, { key: 'type', label: 'Autre', value: () => 1 }] },
+    }, 'Type');
+    expect(defs.map(d => d.key)).toEqual(['owner', 'type']);
+    expect(defs[1].value).toBe(legendType);
+    expect(defs[1].keepEmpty).toBeTrue();
   });
 });
 

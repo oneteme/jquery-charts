@@ -141,7 +141,7 @@ export interface TimelineLabelledValue {
 
 /**
  * Champ affiché dans le libellé et / ou le tooltip des items (menu « Champs », sélection unique).
- * Le champ sélectionné remplace le contenu de l'item ; si la valeur est vide pour une ligne, le libellé est vide (comme une cellule de tableau).
+ * Le champ sélectionné remplace le contenu de l'item ; si la valeur est vide pour une ligne, le contenu d'origine (icône, libellé) est conservé.
  */
 export interface TimelineFieldDef<T = any> {
   /** Identifiant stable (préférences). */
@@ -197,7 +197,7 @@ export interface TimelineOrganizerConfig<T = any> {
   groupBy?: TimelineGroupByDef<T>[];
   /** Regroupement actif au chargement. */
   defaultGroupBy?: string;
-  /** Filtres proposés (« Filtrer par »), après le filtre « Type » défini par `legend`. */
+  /** Filtres proposés (« Filtrer par »). Le filtre « Type » défini par `legend` vient en premier, sauf si une entrée de même clé est listée ici : il prend alors sa position. */
   filters?: TimelineFilterDef<T>[];
   /** Valeurs sélectionnées au chargement, par clé de filtre. Un filtre sélectionné ici est affiché (et coché dans l'Organizer) ; sans sélection, le panneau reste masqué. */
   initialFilters?: Record<string, string[]>;

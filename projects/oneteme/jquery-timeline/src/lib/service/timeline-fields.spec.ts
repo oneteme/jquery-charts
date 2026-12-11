@@ -28,8 +28,9 @@ describe('decorateContent', () => {
     expect(decorateContent('Task', [thread, status], { thread: '<t1>', status: 200 }, 0)).toBe('&lt;t1&gt;');
   });
 
-  it('vide le libellé si la ligne n\'a pas la valeur du champ actif', () => {
-    expect(decorateContent('Task', [thread], { thread: null }, 0)).toBe('');
+  it('conserve le contenu d\'origine si la ligne n\'a pas la valeur du champ actif', () => {
+    const icon = document.createElement('i');
+    expect(decorateContent(icon, [thread], { thread: null }, 0)).toBe(icon);
   });
 
   it('laisse le contenu intact sans champ ou si le champ n\'est pas affiché dans la barre', () => {
@@ -47,7 +48,7 @@ describe('decorateContent', () => {
   it('utilise la valeur propre à la ligne dans la barre', () => {
     const schema: TimelineFieldDef<Row> = { key: 'name', label: 'Nom', value: r => ({ label: 'Schéma', value: r.thread }) };
     expect(decorateContent('Task', [schema], { thread: 'app' }, 0)).toBe('app');
-    expect(decorateContent('Task', [schema], { thread: null }, 0)).toBe('');
+    expect(decorateContent('Task', [schema], { thread: null }, 0)).toBe('Task');
   });
 });
 

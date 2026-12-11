@@ -21,18 +21,22 @@ function isEmptyValue(value: unknown): boolean {
   return value == null || value === '';
 }
 
-/** Filtres disponibles : le filtre « Type » issu de `legend`, puis `organizer.filters` (clés en double ignorées). */
+/**
+ * Filtres disponibles, dans l'ordre d'affichage : le filtre « Type » issu de `legend` prend la place de l'entrée
+ * de même clé dans `organizer.filters` ; sans telle entrée, il est en premier. Les clés en double sont ignorées.
+ */
 export function resolveFilterDefs<T>(
   config: Pick<TimelineProvider<T>, 'legend' | 'organizer'> | null | undefined,
   typeLabel: string,
 ): TimelineFilterDef<T>[] {
-  const defs: TimelineFilterDef<T>[] = [];
   const legend = config?.legend;
+  const organizerFilters = config?.organizer?.filters ?? [];
+  let legendDef: TimelineFilterDef<T> | undefined;
   if (legend) {
     const entries = legend.entries ?? [];
     const labels = new Map(entries.map(e => [e.key, e.label ?? e.key] as const));
     const order = new Map(entries.map((e, i) => [e.key, i] as const));
-    defs.push({
+    legendDef = {
       key: legend.key ?? DEFAULT_FILTER_TYPE_KEY,
       label: legend.label ?? typeLabel,
       icon: legend.icon,
@@ -40,13 +44,18 @@ export function resolveFilterDefs<T>(
       keepEmpty: true,
       formatLabel: raw => labels.get(raw) ?? raw,
       compareKeys: (a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) || compareNatural(a, b),
-    });
+    };
   }
-  const known = new Set(defs.map(d => d.key));
-  for (const def of config?.organizer?.filters ?? []) {
+  const defs: TimelineFilterDef<T>[] = [];
+  const known = new Set<string>();
+  if (legendDef && !organizerFilters.some(def => def.key === legendDef!.key)) {
+    defs.push(legendDef);
+    known.add(legendDef.key);
+  }
+  for (const def of organizerFilters) {
     if (known.has(def.key)) continue;
     known.add(def.key);
-    defs.push(def);
+    defs.push(legendDef && def.key === legendDef.key ? legendDef : def);
   }
   return defs;
 }
