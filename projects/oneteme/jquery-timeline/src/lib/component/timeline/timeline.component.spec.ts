@@ -304,18 +304,6 @@ describe('TimelineComponent', () => {
     expect(root().querySelector('.jqt-timeline-empty')).toBeNull();
   });
 
-  it('affiche le message de chargement à la place du message vide, puis revient à l\'état vide', () => {
-    create(baseConfig(), []);
-    fixture.componentRef.setInput('isLoading', true);
-    fixture.detectChanges();
-    expect(root().querySelectorAll('.jqt-timeline-empty').length).toBe(1);
-    expect(root().querySelector('.jqt-timeline-empty')?.textContent?.trim()).toBe('Chargement en cours...');
-
-    fixture.componentRef.setInput('isLoading', false);
-    fixture.detectChanges();
-    expect(root().querySelector('.jqt-timeline-empty')?.textContent?.trim()).toBe('Aucune donnée');
-  });
-
   it('émet itemClick avec la ligne source', () => {
     create(baseConfig(), [task(1), task(2)]);
     const clicks: unknown[] = [];

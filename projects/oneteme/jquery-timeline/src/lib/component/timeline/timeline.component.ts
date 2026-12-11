@@ -89,8 +89,6 @@ function sameEntry(a: object, b: object): boolean {
 export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnDestroy {
   @Input({ required: true }) config!: TimelineProvider<T>;
   @Input() data: T[] | null | undefined = [];
-  /** Données en cours de chargement : affiche le message de chargement à la place du message vide. */
-  @Input() isLoading = false;
 
   @Output() itemClick = new EventEmitter<TimelineItemEvent<T>>();
   @Output() itemDoubleClick = new EventEmitter<TimelineItemEvent<T>>();
