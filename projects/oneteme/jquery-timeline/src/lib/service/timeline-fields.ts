@@ -1,6 +1,4 @@
-import { TimelineFieldDef } from '../model/jquery-timeline.model';
-
-const LABEL_SEPARATOR = ' · ';
+import { TimelineFieldDef, TimelineLabelledValue } from '../model/jquery-timeline.model';
 
 export type TimelineContent = string | HTMLElement | undefined;
 
@@ -21,32 +19,35 @@ interface FieldValue {
   text: string;
 }
 
-function readFields<T>(fields: readonly TimelineFieldDef<T>[], row: T, idx: number, targets: ReadonlyArray<'label' | 'tooltip'>): FieldValue[] {
-  const result: FieldValue[] = [];
-  for (const field of fields) {
-    const target = field.target ?? 'both';
-    if (target !== 'both' && !targets.includes(target)) continue;
-    const text = formatFieldValue(field.value(row, idx));
-    if (text) result.push({ label: field.label, text });
-  }
-  return result;
+function isLabelledValue(value: unknown): value is TimelineLabelledValue {
+  return typeof value === 'object' && value !== null && !(value instanceof Date) && !Array.isArray(value)
+    && 'label' in value && 'value' in value;
 }
 
-/** Ajoute les champs visibles au contenu d'un item (valeurs échappées, jamais le contenu d'origine modifié). */
+/** Valeur d'un champ pour une cible (`label` ou `tooltip`), `null` si le champ n'y est pas affiché ou si la valeur est vide. */
+function readField<T>(field: TimelineFieldDef<T>, row: T, idx: number, target: 'label' | 'tooltip'): FieldValue | null {
+  const fieldTarget = field.target ?? 'both';
+  if (fieldTarget !== 'both' && fieldTarget !== target) return null;
+  const raw = field.value(row, idx);
+  const { label, value } = isLabelledValue(raw) ? raw : { label: field.label, value: raw };
+  const text = formatFieldValue(value);
+  return text ? { label, text } : null;
+}
+
+function readFields<T>(fields: readonly TimelineFieldDef<T>[], row: T, idx: number, target: 'label' | 'tooltip'): FieldValue[] {
+  return fields.map(field => readField(field, row, idx, target)).filter((v): v is FieldValue => v !== null);
+}
+
+/** Remplace le contenu de l'item par la valeur du premier champ renseigné ; le contenu d'origine reste si aucune valeur. */
 export function decorateContent<T>(content: TimelineContent, fields: readonly TimelineFieldDef<T>[], row: T, idx: number): TimelineContent {
-  const values = readFields(fields, row, idx, ['label']);
-  if (!values.length) return content;
-  if (content instanceof HTMLElement) {
-    const wrapper = document.createElement('span');
-    wrapper.append(content.cloneNode(true), ...values.map(v => document.createTextNode(LABEL_SEPARATOR + v.text)));
-    return wrapper;
-  }
-  return (content ?? '') + values.map(v => escapeHtml(LABEL_SEPARATOR + v.text)).join('');
+  const [value] = readFields(fields, row, idx, 'label');
+  if (!value) return content;
+  return escapeHtml(value.text);
 }
 
-/** Ajoute une ligne « libellé : valeur » par champ visible au tooltip d'un item. */
+/** Ajoute une ligne « libellé : valeur » par champ affiché dans le tooltip d'un item. */
 export function decorateTitle<T>(title: TimelineContent, fields: readonly TimelineFieldDef<T>[], row: T, idx: number): TimelineContent {
-  const values = readFields(fields, row, idx, ['tooltip']);
+  const values = readFields(fields, row, idx, 'tooltip');
   if (!values.length) return title;
   if (title instanceof HTMLElement) {
     const wrapper = document.createElement('div');

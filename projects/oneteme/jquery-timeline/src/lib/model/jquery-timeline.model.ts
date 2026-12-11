@@ -133,19 +133,32 @@ export interface TimelineFilterDef<T = any> {
   hidden?: boolean;
 }
 
-/** Information ajoutée au libellé et / ou au tooltip des items (menu « Champs »). */
+/** Valeur d'un champ accompagnée de son propre libellé (ex. « Schéma » ou « Nom » selon la ligne). */
+export interface TimelineLabelledValue {
+  label: string;
+  value: unknown;
+}
+
+/**
+ * Champ affiché dans le libellé et / ou le tooltip des items (menu « Champs », sélection unique).
+ * Le champ sélectionné remplace le contenu de l'item ; le contenu d'origine reste utilisé si la valeur est vide.
+ */
 export interface TimelineFieldDef<T = any> {
   /** Identifiant stable (préférences). */
   key: string;
+  /** Libellé du menu « Champs ». */
   label: string;
   icon?: string;
-  /** Valeur affichée ; les valeurs vides (`null`, `undefined`, `''`) sont ignorées. */
-  value: DataProvider<unknown>;
-  /** Affiché au chargement. Par défaut : `true`. */
+  /**
+   * Valeur affichée ; les valeurs vides (`null`, `undefined`, `''`) sont ignorées.
+   * Peut renvoyer un {@link TimelineLabelledValue} pour que le libellé du tooltip dépende de la ligne.
+   */
+  value: DataProvider<unknown | TimelineLabelledValue>;
+  /** Champ sélectionné au chargement (un seul). Par défaut : le premier champ. */
   visible?: boolean;
   /**
-   * Où la valeur est ajoutée : `'label'` (après le contenu de l'item, séparée par « · »),
-   * `'tooltip'` (ligne « libellé : valeur ») ou `'both'`. Par défaut : `'both'`.
+   * Où la valeur est affichée : `'label'` (contenu de l'item), `'tooltip'` (ligne « libellé : valeur ») ou `'both'`.
+   * Par défaut : `'both'`.
    */
   target?: 'label' | 'tooltip' | 'both';
 }

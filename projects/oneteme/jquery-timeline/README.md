@@ -158,7 +158,7 @@ legend: {
 
 Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 
-- **Champs** (`fields`) : informations affichées dans le libellé et/ou le tooltip de chaque item ;
+- **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le libellé d'origine est conservé ;
 - **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier ;
 - **Filtrer par** : choisit quels filtres (Type + `filters`) apparaissent dans le panneau de gauche ;
 - **Plein écran** (`fullscreen: false` pour le retirer) ;
@@ -168,8 +168,10 @@ Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 organizer: {
   enabled: true,
   fields: [
-    { key: 'host', label: 'Serveur', value: t => t.host, target: 'tooltip' },       // 'label' | 'tooltip' | 'both' (défaut)
-    { key: 'thread', label: 'Thread', value: t => t.thread, visible: false },        // proposé mais masqué au départ
+    { key: 'host', label: 'Serveur', value: t => t.host },                          // champ sélectionné au départ
+    { key: 'schema', label: 'Schéma', value: t => t.schema, visible: false },       // 'label' | 'tooltip' | 'both' (défaut)
+    // Une valeur peut porter son propre libellé : { label, value } (ex. « Schéma » ou « Nom » selon le type de ligne)
+    { key: 'name', label: 'Nom', value: t => (t.schema ? { label: 'Schéma', value: t.schema } : t.name) },
   ],
   groupBy: [
     { key: 'kind', label: 'Type', group: field('kind'), groupLabel: v => KIND_LABELS[String(v)] ?? String(v) },

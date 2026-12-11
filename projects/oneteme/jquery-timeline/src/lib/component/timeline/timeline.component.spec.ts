@@ -199,24 +199,43 @@ describe('TimelineComponent', () => {
     expect(itemIds().length).toBe(2);
   });
 
-  it('affiche les champs visibles dans le libellé et le tooltip, et les masque via l\'Organizer', () => {
+  it('affiche un seul champ : il remplace le libellé de l\'item et s\'ajoute au tooltip', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
       organizer: {
         enabled: true,
         fields: [
           { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
-          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'tooltip', visible: false },
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'tooltip' },
         ],
       },
     };
     create(config, [task(1, 'build', 'ci')]);
-    expect(internals().items.get(1).content).toBe('Task 1 · build');
+    expect(internals().items.get(1).content).toBe('build');
     expect(internals().items.get(1).title).toBeUndefined();
 
-    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['lane'] } } as any);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['kind', 'lane'] } } as any);
     expect(internals().items.get(1).content).toBe('Task 1');
     expect(internals().items.get(1).title).toContain('ci');
+  });
+
+  it('garde toujours un champ sélectionné : décocher le champ actif est sans effet', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: {
+        enabled: true,
+        fields: [
+          { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' },
+        ],
+      },
+    };
+    create(config, [task(1, 'build', 'ci')]);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['lane'] } } as any);
+    expect(internals().items.get(1).content).toBe('ci');
+
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: [] } } as any);
+    expect(internals().items.get(1).content).toBe('ci');
   });
 
   it('garde la sélection initiale une fois le panneau rendu et réagit à un clic dans le panneau', async () => {
@@ -292,25 +311,28 @@ describe('TimelineComponent', () => {
     expect(clicks).toEqual([jasmine.objectContaining({ id: 2 })]);
   });
 
-  it('mémorise et restaure la vue (filtres, champs, regroupement) via les préférences', () => {
+  it('mémorise et restaure la vue (filtres, champ sélectionné, regroupement) via les préférences', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
       legend: { type: field('kind') },
       organizer: {
         enabled: true,
         groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }],
-        fields: [{ key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' }],
+        fields: [
+          { key: 'lane', label: 'Lane', value: r => r.lane, target: 'label' },
+          { key: 'kind', label: 'Type', value: r => r.kind, target: 'label' },
+        ],
       },
       preferences: { enabled: true, id: 'spec' },
     };
     create(config, [task(1, 'build'), task(2, 'test')]);
     component.onOrganizerViewChange({ type: 'sliceSelected', state: { selectedSlices: ['type'] } } as any);
     component.onFilterSelectionChange([['build']]);
-    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: [] } } as any);
+    component.onOrganizerViewChange({ type: 'fieldToggled', state: { visibleFields: ['kind'] } } as any);
     component.setGroupBy('kind');
     component.savePreferences();
     expect(JSON.parse(localStorage.getItem('jqtl_prefs_spec')!)).toEqual({
-      filters: { type: ['build'] }, hiddenFilters: [], fields: [], groupBy: 'kind',
+      filters: { type: ['build'] }, hiddenFilters: [], fields: ['kind'], groupBy: 'kind',
     });
     fixture.destroy();
 
@@ -318,12 +340,12 @@ describe('TimelineComponent', () => {
     create(config, [task(1, 'build'), task(2, 'test')]);
     expect(itemIds()).toEqual([1]);
     expect(groupIds()).toEqual(['build']);
-    expect(internals().items.get(1).content).toBe('Task 1');
+    expect(internals().items.get(1).content).toBe('build');
 
     component.clearPreferences();
     expect(localStorage.getItem('jqtl_prefs_spec')).toBeNull();
     expect(itemIds().length).toBe(2);
-    expect(internals().items.get(1).content).toBe('Task 1 · ci');
+    expect(internals().items.get(1).content).toBe('ci');
   });
 
 

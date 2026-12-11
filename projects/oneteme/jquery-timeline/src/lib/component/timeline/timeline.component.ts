@@ -129,7 +129,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private lastInitialFilters: string | undefined;
   private fieldDefs: TimelineFieldDef<T>[] = [];
   private fieldSignature: string | undefined;
-  private visibleFields = new Set<string>();
+  /** Champ affiché dans la barre et le tooltip : toujours un seul, `null` si la config n'en définit aucun. */
+  private selectedField: string | null = null;
   private groupByKey: string | null = null;
   private lastDefaultGroupBy: string | undefined;
   private preferences: TimelinePreferencesManager | null = null;
@@ -307,9 +308,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   onOrganizerViewChange(event: OrganizerButtonEvent): void {
     if (event.type === 'fieldToggled') {
-      const visible = new Set(event.state.visibleFields ?? []);
-      this.visibleFields = new Set(this.fieldDefs.filter(f => visible.has(f.key)).map(f => f.key));
-      this.refreshAndRender();
+      this.selectField(event.state.visibleFields ?? []);
     } else if (event.type === 'groupBySelected') {
       const key = event.state.selectedGroupBy ?? null;
       this.setGroupBy(key === this.groupByKey ? null : key);
@@ -408,7 +407,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       onPreferencesClear: () => this.clearPreferences(),
     };
     this.organizerState = {
-      visibleFields: this.fieldDefs.filter(f => this.visibleFields.has(f.key)).map(f => f.key),
+      visibleFields: this.selectedField ? [this.selectedField] : [],
       selectedGroupBy: this.groupByKey ?? undefined,
       selectedSlices: this.filterDefs.filter(f => !this.hiddenFilters.has(f.key)).map(f => f.key),
     };
@@ -440,7 +439,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.preferences.save({
       filters: this.cloneSelection(),
       hiddenFilters: [...this.hiddenFilters],
-      fields: [...this.visibleFields],
+      fields: this.selectedField ? [this.selectedField] : [],
       groupBy: this.groupByKey,
     });
     this.hasSavedPreferences = true;
@@ -493,7 +492,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.presetPending = true;
     if (saved.fields) {
       const knownFields = new Set(this.fieldDefs.map(f => f.key));
-      this.visibleFields = new Set(saved.fields.filter(key => knownFields.has(key)));
+      this.selectedField = saved.fields.find(key => knownFields.has(key)) ?? this.selectedField;
     }
     this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
   }
@@ -519,15 +518,31 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.presetPending = true;
   }
 
-  /** Champs affichés : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent. */
+  /** Champ affiché : valeur de la config au premier affichage, puis à chaque fois qu'elle change. */
   private applyInitialFields(force = false): void {
     const defs = this.config?.organizer?.fields ?? [];
     this.fieldDefs = defs;
     const signature = defs.map(f => `${f.key}:${f.visible === false ? 0 : 1}`).join('\u0000');
     if (!force && signature === this.fieldSignature) return;
     this.fieldSignature = signature;
-    this.visibleFields = new Set(defs.filter(f => f.visible !== false).map(f => f.key));
+    this.selectedField = (defs.find(f => f.visible !== false) ?? defs[0])?.key ?? null;
   }
+
+  /**
+   * Sélection unique : le champ nouvellement coché remplace le précédent.
+   * Décocher le champ actif n'a pas d'effet, puisqu'un champ reste toujours sélectionné.
+   */
+  private selectField(requested: string[]): void {
+    const previous = this.selectedField;
+    const next = requested.find(key => key !== previous && this.fieldDefs.some(f => f.key === key));
+    if (next === undefined) {
+      this.refreshOrganizer();
+      return;
+    }
+    this.selectedField = next;
+    this.refreshAndRender();
+  }
+
 
   /** `defaultGroupBy` est appliqué au premier affichage, puis à chaque fois qu'il change. */
   private applyInitialGroupBy(force = false): void {
@@ -606,7 +621,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const mapped = mapTimelineItems(provider, this.data, {
       inProgress: this.config.inProgress,
       legendType: this.config.legend?.type,
-      fields: this.fieldDefs.filter(f => this.visibleFields.has(f.key)),
+      fields: this.fieldDefs.filter(f => f.key === this.selectedField),
     });
     this.warnDuplicateIds(mapped.duplicateIds);
     this.rows = mapped.rows;
