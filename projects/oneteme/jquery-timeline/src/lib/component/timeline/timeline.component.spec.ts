@@ -278,6 +278,54 @@ describe('TimelineComponent', () => {
     expect(emitted).toEqual(['kind', null]);
   });
 
+  it('rattache les items à leurs nouveaux groupes lorsqu\'on change de regroupement', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: {
+        enabled: true,
+        groupBy: [
+          { key: 'kind', label: 'Type', group: field('kind') },
+          { key: 'upper', label: 'Majuscules', group: (r: Task) => r.kind.toUpperCase() },
+        ],
+      },
+    };
+    create(config, [task(1, 'build'), task(2, 'test')]);
+
+    component.setGroupBy('kind');
+    component.setGroupBy('upper');
+
+    const vis = internals().timeline.itemSet;
+    expect(groupIds().sort()).toEqual(['BUILD', 'TEST']);
+    expect(vis.items[1].parent.groupId).toBe('BUILD');
+    expect(vis.items[1].groupShowing).toBe(true);
+  });
+
+  it('ignore le clic sur le regroupement actif quand allowUngroup est false', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: { enabled: true, allowUngroup: false, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+    };
+    create(config, [task(1, 'build'), task(2, 'test')]);
+    const emitted: (string | null)[] = [];
+    component.groupByChange.subscribe(k => emitted.push(k));
+
+    // L'organizer émet une sélection vide lorsqu'on reclique sur le groupe actif.
+    component.onOrganizerViewChange({ type: 'groupBySelected', state: { selectedGroupBy: undefined } } as any);
+    expect(groupIds().sort()).toEqual(['build', 'test']);
+    expect(emitted).toEqual([]);
+  });
+
+  it('retire le regroupement au clic sur le groupe actif par défaut', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: { enabled: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+    };
+    create(config, [task(1, 'build'), task(2, 'test')]);
+
+    component.onOrganizerViewChange({ type: 'groupBySelected', state: { selectedGroupBy: undefined } } as any);
+    expect(groupIds()).toEqual([]);
+  });
+
   it('place les items sans valeur dans une lane « Non renseigné » en dernier', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),

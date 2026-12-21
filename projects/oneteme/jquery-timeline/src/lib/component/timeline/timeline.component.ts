@@ -333,6 +333,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.selectField(event.state.visibleFields ?? []);
     } else if (event.type === 'groupBySelected') {
       const key = event.state.selectedGroupBy ?? null;
+      // Cliquer sur le groupe actif émet une clé vide : sans retrait autorisé, on resynchronise l'organizer.
+      if (key === null && this.config?.organizer?.allowUngroup === false) {
+        this.refreshOrganizer();
+        return;
+      }
       this.setGroupBy(key === this.groupByKey ? null : key);
     } else if (event.type === 'sliceSelected') {
       const shown = new Set(event.state.selectedSlices ?? []);
@@ -395,12 +400,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   }
 
   private syncAll(): void {
-    this.syncData();
+    this.computeItems();
+    this.detachRegroupedItems();
     this.syncGroups();
     if (this.timeline && this.hasGroups !== this.groupsBound) {
       this.timeline.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
       this.groupsBound = this.hasGroups;
     }
+    this.renderItems();
     this.refreshOrganizer();
   }
 
@@ -641,6 +648,12 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
   private syncData(): void {
+    this.computeItems();
+    this.renderItems();
+  }
+
+  /** Recalcule les items (sans les pousser dans le DataSet) à partir de la config, des données et des filtres. */
+  private computeItems(): void {
     const groupBy = this.activeGroupBy;
     const provider = groupBy ? applyGroupBy(this.config.item, groupBy) : this.config.item;
     const mapped = mapTimelineItems(provider, this.data, {
@@ -659,7 +672,21 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       ? filterItemsByQuery(filtered, this.rows, this.appliedQuery, this.config.search?.searchFields)
       : filtered;
     this.matchedCount = this.searchedItems.length;
-    this.renderItems();
+  }
+
+  /**
+   * vis-timeline ne déplace pas un item vers un autre groupe, et un item mis à jour avant la création de son groupe
+   * n'est plus dessiné : les items dont le groupe change sont retirés, puis rajoutés une fois les groupes à jour.
+   */
+  private detachRegroupedItems(): void {
+    const known = this.pushed.get(this.items);
+    if (!known?.size) return;
+    const nextGroups = new Map(this.searchedItems.map(item => [item.id as TimelineId, item.group]));
+    const regrouped = [...known].filter(([id, previous]) => nextGroups.has(id) && (previous as DataItem).group !== nextGroups.get(id));
+    if (!regrouped.length) return;
+    const ids = regrouped.map(([id]) => id);
+    this.items.remove(ids);
+    ids.forEach(id => known.delete(id));
   }
 
   private warnDuplicateIds(ids: TimelineId[]): void {
