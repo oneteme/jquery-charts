@@ -197,6 +197,8 @@ export interface TimelineOrganizerConfig<T = any> {
   groupBy?: TimelineGroupByDef<T>[];
   /** Regroupement actif au chargement. */
   defaultGroupBy?: string;
+  /** Par défaut `true` : un clic sur le regroupement actif le retire. `false` : ce clic ne change rien. */
+  allowUngroup?: boolean;
   /** Filtres proposés (« Filtrer par »). Le filtre « Type » défini par `legend` vient en premier, sauf si une entrée de même clé est listée ici : il prend alors sa position. */
   filters?: TimelineFilterDef<T>[];
   /** Valeurs sélectionnées au chargement, par clé de filtre. Un filtre sélectionné ici est affiché (et coché dans l'Organizer) ; sans sélection, le panneau reste masqué. */
