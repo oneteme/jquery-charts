@@ -163,6 +163,18 @@ export interface TimelineFieldDef<T = any> {
   target?: 'label' | 'tooltip' | 'both';
 }
 
+/** Lane en cours de tri d'un regroupement dynamique. */
+export interface TimelineGroupSortEntry<T = any> {
+  /** Valeur de groupe (identifiant de la lane). */
+  value: TimelineId;
+  /** Libellé de la lane. */
+  label: string;
+  /** Première ligne rencontrée pour cette valeur. */
+  row: T | undefined;
+  /** Début le plus récent (ms) parmi les items de la lane. */
+  latestStart: number;
+}
+
 /** Regroupement dynamique proposé par l'Organizer : remplace le groupe de chaque item et génère les lanes. */
 export interface TimelineGroupByDef<T = any> {
   key: string;
@@ -172,6 +184,8 @@ export interface TimelineGroupByDef<T = any> {
   group: DataProvider<TimelineId | undefined>;
   /** Libellé de la lane d'une valeur de groupe. Par défaut : la valeur elle-même. */
   groupLabel?: (value: TimelineId, row: T) => string;
+  /** Ordre des lanes. Par défaut : libellé en ordre naturel croissant. La lane « non renseigné » reste toujours en dernier. */
+  sortGroups?: (a: TimelineGroupSortEntry<T>, b: TimelineGroupSortEntry<T>) => number;
   /** Libellé de la lane des lignes sans groupe. Par défaut : texte `groupUnknown` de `JQTL_I18N`. */
   fallbackLabel?: string;
 }

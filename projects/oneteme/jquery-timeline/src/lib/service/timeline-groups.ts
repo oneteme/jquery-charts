@@ -1,8 +1,10 @@
-import { TimelineGroupByDef, TimelineGroupDef, TimelineId, TimelineItemProvider } from '../model/jquery-timeline.model';
+import { TimelineDate, TimelineGroupByDef, TimelineGroupDef, TimelineGroupSortEntry, TimelineId, TimelineItemProvider } from '../model/jquery-timeline.model';
 import type { DataGroup, DataItem } from 'vis-timeline';
 
 /** Identifiant de la lane des items sans groupe, quand un regroupement dynamique est actif. */
 export const UNGROUPED_ID = '?';
+
+const compareNatural = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true });
 
 /**
  * Provider dont le groupe est celui du regroupement dynamique. Un item sans groupe est placé dans la lane
@@ -20,27 +22,36 @@ export function applyGroupBy<T>(provider: TimelineItemProvider<T>, def: Pick<Tim
 }
 
 /**
- * Lanes d'un regroupement dynamique : une par valeur distincte de `item.group`, triées par libellé
- * (ordre naturel), et nommées par `groupLabel` appliqué à la première ligne rencontrée.
+ * Lanes d'un regroupement dynamique : une par valeur distincte de `item.group`, nommées par `groupLabel` appliqué
+ * à la première ligne rencontrée. Triées par `sortGroups` si défini, sinon par libellé (ordre naturel).
  * La lane des items sans groupe (`UNGROUPED_ID`) est nommée `fallbackLabel` et placée en dernier.
  */
 export function buildGroupsFromItems<T>(
   items: readonly DataItem[],
   rows: ReadonlyMap<TimelineId, T>,
-  def: Pick<TimelineGroupByDef<T>, 'groupLabel'>,
+  def: Pick<TimelineGroupByDef<T>, 'groupLabel' | 'sortGroups'>,
   fallbackLabel: string = UNGROUPED_ID,
 ): TimelineGroupDef[] {
-  const seen = new Map<TimelineId, string>();
+  const seen = new Map<TimelineId, TimelineGroupSortEntry<T>>();
   for (const item of items) {
     const value = item.group as TimelineId | undefined;
-    if (value == null || seen.has(value)) continue;
+    if (value == null) continue;
+    const start = new Date(item.start as TimelineDate).getTime();
+    const existing = seen.get(value);
+    if (existing) {
+      existing.latestStart = Math.max(existing.latestStart, start);
+      continue;
+    }
     const row = rows.get(item.id as TimelineId);
-    if (value === UNGROUPED_ID) seen.set(value, fallbackLabel);
-    else seen.set(value, def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value));
+    const label = value === UNGROUPED_ID
+      ? fallbackLabel
+      : def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value);
+    seen.set(value, { value, label, row, latestStart: start });
   }
-  return [...seen.entries()]
-    .sort(([idA, a], [idB, b]) => Number(idA === UNGROUPED_ID) - Number(idB === UNGROUPED_ID) || a.localeCompare(b, undefined, { numeric: true }))
-    .map(([id, content]) => ({ id, content }));
+  const compare = def.sortGroups ?? ((a, b) => compareNatural(a.label, b.label));
+  return [...seen.values()]
+    .sort((a, b) => Number(a.value === UNGROUPED_ID) - Number(b.value === UNGROUPED_ID) || compare(a, b))
+    .map(({ value, label }) => ({ id: value, content: label }));
 }
 
 /**

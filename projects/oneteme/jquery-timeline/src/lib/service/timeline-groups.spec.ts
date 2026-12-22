@@ -40,6 +40,17 @@ describe('buildGroupsFromItems', () => {
     const groups = buildGroupsFromItems(items, rows, { groupLabel: (_, row) => row.owner });
     expect(groups).toEqual([{ id: 'a', content: 'Alice' }, { id: 'b', content: 'Bob' }]);
   });
+
+  it('trie les lanes avec sortGroups, en gardant la lane sans groupe en dernier', () => {
+    const timed: any[] = [
+      { id: 1, start: 100, content: 'x', group: 'a' },
+      { id: 2, start: 300, content: 'y', group: 'b' },
+      { id: 3, start: 50, content: 'z', group: 'a' },
+      { id: 4, start: 999, content: 'u', group: UNGROUPED_ID },
+    ];
+    const groups = buildGroupsFromItems(timed, new Map(), { sortGroups: (a, b) => b.latestStart - a.latestStart });
+    expect(groups.map(g => g.id)).toEqual(['b', 'a', UNGROUPED_ID]);
+  });
 });
 
 describe('withGroupTitles', () => {
