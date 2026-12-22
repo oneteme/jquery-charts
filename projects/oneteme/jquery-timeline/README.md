@@ -159,7 +159,7 @@ legend: {
 Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 
 - **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le contenu d'origine de l'item (icône, libellé) est conservé ;
-- **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier ;
+- **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier. Par défaut les lanes sont triées par libellé croissant ; `sortGroups` (reçoit `latestStart`, le début le plus récent de chaque lane) permet un autre ordre, par exemple du plus récent au plus ancien ;
 - **Filtrer par** : choisit quels filtres (Type + `filters`) apparaissent dans le panneau de gauche ;
 - **Plein écran** (`fullscreen: false` pour le retirer) ;
 - **Exporter** et **Préférences** si `export` / `preferences` sont activés (le bouton est alors affiché même sans `organizer.enabled`).
