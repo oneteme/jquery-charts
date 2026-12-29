@@ -2,6 +2,7 @@ import type { SliceCategory, SliceColumnDef, SliceConfig } from '@oneteme/jquery
 import { EMPTY_CATEGORY_KEY } from '@oneteme/jquery-organizer';
 import type { DataItem } from 'vis-timeline';
 import { TimelineFilterDef, TimelineId, TimelineProvider } from '../model/jquery-timeline.model';
+import { compareNatural } from './timeline-utils';
 
 /** Valeurs sélectionnées, par clé de filtre. Un filtre sans valeur sélectionnée n'est pas listé. */
 export type TimelineFilterSelection = Record<string, string[]>;
@@ -14,8 +15,6 @@ export interface TimelineFilterSlices<T> {
 }
 
 export const DEFAULT_FILTER_TYPE_KEY = 'type';
-
-const compareNatural = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true });
 
 function isEmptyValue(value: unknown): boolean {
   return value == null || value === '';

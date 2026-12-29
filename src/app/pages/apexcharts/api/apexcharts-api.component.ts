@@ -921,6 +921,7 @@ await chart.toggleFullscreen();`,
     private completeOrganizerEventLabel(eventType: OrganizerButtonEvent['type']): string {
       const labels: Record<OrganizerButtonEvent['type'], string> = {
         fieldToggled: 'Visibilité des séries modifiée',
+        seriesToggled: 'Séries sélectionnées modifiées',
         xSelected: 'Axe X modifié',
         ySelected: 'Mesure ou agrégat modifié',
         groupBySelected: 'Regroupement modifié',

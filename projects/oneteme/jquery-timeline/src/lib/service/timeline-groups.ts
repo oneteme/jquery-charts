@@ -1,10 +1,9 @@
 import { TimelineDate, TimelineGroupByDef, TimelineGroupDef, TimelineGroupSortEntry, TimelineId, TimelineItemProvider } from '../model/jquery-timeline.model';
 import type { DataGroup, DataItem } from 'vis-timeline';
+import { compareNatural } from './timeline-utils';
 
 /** Identifiant de la lane des items sans groupe, quand un regroupement dynamique est actif. */
 export const UNGROUPED_ID = '?';
-
-const compareNatural = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true });
 
 /**
  * Provider dont le groupe est celui du regroupement dynamique. Un item sans groupe est placé dans la lane
@@ -43,15 +42,45 @@ export function buildGroupsFromItems<T>(
       continue;
     }
     const row = rows.get(item.id as TimelineId);
-    const label = value === UNGROUPED_ID
-      ? fallbackLabel
-      : def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value);
-    seen.set(value, { value, label, row, latestStart: start });
+    seen.set(value, { value, label: laneLabel(value, row, def, fallbackLabel), row, latestStart: start });
   }
   const compare = def.sortGroups ?? ((a, b) => compareNatural(a.label, b.label));
   return [...seen.values()]
     .sort((a, b) => Number(a.value === UNGROUPED_ID) - Number(b.value === UNGROUPED_ID) || compare(a, b))
     .map(({ value, label }) => ({ id: value, content: label }));
+}
+
+/**
+ * Regroupement non empilé : une lane par item, nommée d'après le groupe de l'item, dans l'ordre des débuts
+ * (à début égal, ordre des données). Les items sans groupe (`background`) sont inchangés.
+ */
+export function unstackItems<T>(
+  items: readonly DataItem[],
+  rows: ReadonlyMap<TimelineId, T>,
+  def: Pick<TimelineGroupByDef<T>, 'groupLabel'>,
+  fallbackLabel: string = UNGROUPED_ID,
+): { items: DataItem[]; groups: TimelineGroupDef[] } {
+  const lanes: Array<{ id: string; content: string; start: number }> = [];
+  const unstacked = items.map(item => {
+    const value = item.group as TimelineId | undefined;
+    if (value == null) return item;
+    const id = `jqtl-lane:${item.id}`;
+    const content = laneLabel(value, rows.get(item.id as TimelineId), def, fallbackLabel);
+    lanes.push({ id, content, start: new Date(item.start as TimelineDate).getTime() });
+    return { ...item, group: id };
+  });
+  const groups = lanes.sort((a, b) => a.start - b.start).map(({ id, content }) => ({ id, content }));
+  return { items: unstacked, groups };
+}
+
+function laneLabel<T>(
+  value: TimelineId,
+  row: T | undefined,
+  def: Pick<TimelineGroupByDef<T>, 'groupLabel'>,
+  fallbackLabel: string,
+): string {
+  if (value === UNGROUPED_ID) return fallbackLabel;
+  return def.groupLabel && row !== undefined ? def.groupLabel(value, row) : String(value);
 }
 
 /**

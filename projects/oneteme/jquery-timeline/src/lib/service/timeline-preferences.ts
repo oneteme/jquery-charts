@@ -1,6 +1,6 @@
 const STORAGE_PREFIX = 'jqtl_prefs_';
 
-/** Vue mémorisée : filtres, champs et regroupement. */
+/** Vue mémorisée : filtres, champs, regroupement et empilement. */
 export interface SavedTimelineView {
   /** Valeurs sélectionnées, par clé de filtre. */
   filters: Record<string, string[]>;
@@ -9,6 +9,8 @@ export interface SavedTimelineView {
   /** Champs affichés ; `null` : réglage par défaut de la config. */
   fields: string[] | null;
   groupBy: string | null;
+  /** Option « Empiler » ; absente : réglage par défaut de la config. */
+  stacked?: boolean;
 }
 
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string');
@@ -45,6 +47,7 @@ export class TimelinePreferencesManager {
         hiddenFilters: current ? parsed.hiddenFilters.filter((k: unknown): k is string => typeof k === 'string') : [],
         fields: current && isStringArray(parsed.fields) ? parsed.fields : null,
         groupBy: typeof parsed.groupBy === 'string' ? parsed.groupBy : null,
+        ...(typeof parsed.stacked === 'boolean' ? { stacked: parsed.stacked } : {}),
       };
     } catch {
       return null;
@@ -65,9 +68,5 @@ export class TimelinePreferencesManager {
     } catch {
       // stockage indisponible : rien à effacer
     }
-  }
-
-  hasSaved(): boolean {
-    return this.load() !== null;
   }
 }

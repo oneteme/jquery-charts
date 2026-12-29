@@ -1,5 +1,6 @@
 import type { DataItem } from 'vis-timeline';
 import { TimelineExportColumn, TimelineId } from '../model/jquery-timeline.model';
+import { pad } from './timeline-utils';
 
 /** En-têtes des colonnes par défaut (libellés localisables via `JQTL_I18N`). */
 export interface TimelineExportHeaders {
@@ -75,6 +76,11 @@ export function downloadCsv(csv: string, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Libellé d'une lane, fourni en texte ou en élément HTML. */
+export function groupLabelText(content: unknown): string {
+  return content instanceof Node ? (content.textContent ?? '').replace(/\s+/g, ' ').trim() : String(content);
+}
+
 function stripHtml(value: unknown): string {
   return typeof value === 'string' ? value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : '';
 }
@@ -85,7 +91,6 @@ function formatDate(value: unknown): string {
   if (typeof value === 'string') return value;
   const date = new Date(value as Date | number);
   if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number, size = 2) => String(n).padStart(size, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
 }

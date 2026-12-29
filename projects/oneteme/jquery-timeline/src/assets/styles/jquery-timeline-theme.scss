@@ -205,26 +205,94 @@ jquery-timeline {
     display: flex;
     flex-direction: column;
   }
+  // Squelette de chargement : recouvre la zone de la timeline jusqu'à son premier dessin.
+  .jqt-timeline-main.is-loading { min-height: 200px; }
+  .jqt-timeline-skeleton {
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    overflow: hidden;
+    border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+    border-radius: tok(border-radius, 6px);
+    background: tok(bg, #ffffff, jqt-surface-color);
+
+    // Attente des données : apparition différée, une réponse rapide ne provoque pas de flash.
+    &.is-delayed { animation: jqt-timeline-skeleton-in 120ms ease-out 120ms both; }
+
+    // Reflet animé par `transform` : il reste fluide pendant que le JavaScript calcule.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, tok(skeleton-shine, rgba(255, 255, 255, 0.7)), transparent);
+      transform: translateX(-100%);
+      animation: jqt-timeline-skeleton-shine 1.4s linear infinite;
+    }
+  }
+  .jqt-timeline-skeleton-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .jqt-timeline-skeleton-row {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    border-bottom: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+  }
+  .jqt-timeline-skeleton-label {
+    width: 96px;
+    height: 10px;
+    margin: 0 12px;
+    border-radius: 4px;
+    background: tok(skeleton-color, #e9ecf1);
+  }
+  .jqt-timeline-skeleton-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 100%;
+    border-left: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+  }
+  .jqt-timeline-skeleton-bar {
+    position: absolute;
+    top: 9px;
+    height: 16px;
+    border-radius: 4px;
+    background: tok(skeleton-color, #e9ecf1);
+  }
+  @keyframes jqt-timeline-skeleton-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes jqt-timeline-skeleton-shine {
+    to { transform: translateX(100%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .jqt-timeline-skeleton::after { display: none; }
+  }
   // Conteneur néomorphique fixe en haut à droite de la timeline (reste en place pendant le défilement vertical) :
   // bouton « retour en haut », séparateur, bouton « aller en bas ». Même rayon que la timeline.
   .jqt-timeline-scroll-nav {
     position: absolute;
-    top: 8px;
-    right: 8px;
+    top: 4px;
+    right: 4px;
     z-index: 10;
     display: flex;
     align-items: center;
-    padding: 4px;
+    padding: 2px;
     border-radius: tok(border-radius, 6px);
     background: tok(scroll-nav-bg, #eef1f6, jqt-surface-alt-color);
-    box-shadow: 4px 4px 10px rgba(163, 177, 198, 0.6), -4px -4px 10px rgba(255, 255, 255, 0.9);
+    box-shadow: 2px 2px 6px rgba(163, 177, 198, 0.5), -2px -2px 6px rgba(255, 255, 255, 0.9);
   }
   .jqt-timeline-scroll-nav-btn {
-    width: 28px;
-    height: 28px;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: tok(text-color, #111827, jqt-text-color);
     cursor: pointer;
@@ -236,16 +304,27 @@ jquery-timeline {
     &:focus-visible { outline: 2px solid tok(text-muted-color, #9ca3af, jqt-text-muted); outline-offset: 1px; }
   }
   .jqt-timeline-scroll-nav-icon {
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
     line-height: 1;
   }
   .jqt-timeline-scroll-nav-separator {
     width: 1px;
-    height: 16px;
-    margin: 0 2px;
+    height: 12px;
+    margin: 0 1px;
     background: tok(border-color, #d1d5db, jqt-border-color);
+  }
+  // Scrollbar verticale de vis (option `verticalScroll`).
+  .vis-panel.vis-vertical-scroll {
+    &::-webkit-scrollbar { width: 4px; }
+    &::-webkit-scrollbar-track { background: transparent; }
+    &::-webkit-scrollbar-thumb { background: tok(scrollbar-color, #cbd5e1); border-radius: 2px; }
+
+    // Firefox uniquement : ailleurs `scrollbar-width` annulerait les règles `::-webkit-scrollbar`.
+    @supports not selector(::-webkit-scrollbar) {
+      scrollbar-width: thin;
+    }
   }
   .vis-timeline {
     border-color: tok(border-color, #e5e7eb, jqt-border-color);

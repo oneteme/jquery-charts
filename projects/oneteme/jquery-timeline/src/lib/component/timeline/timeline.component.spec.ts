@@ -138,7 +138,7 @@ describe('TimelineComponent', () => {
 
     component.clearSearch();
     expect(itemIds().length).toBe(2);
-    expect(groupIds().length).toBe(2);
+    expect(internals().groups.get({ order: 'order' }).map((g: any) => g.id)).toEqual(['ci', 'ops']);
   });
 
   it('applique la requête initiale de la config', () => {
@@ -300,6 +300,54 @@ describe('TimelineComponent', () => {
     expect(vis.items[1].groupShowing).toBe(true);
   });
 
+  it('« Empiler » décoché : une lane par item, chronologique, conservée après recherche et rafraîchissement', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      search: { enabled: true, debounceMs: 0 },
+      organizer: { enabled: true, showStack: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+    };
+    create(config, [task(3, 'build'), task(1, 'build'), task(2, 'test')]);
+    const lanes = (): string[] => internals().groups.get({ order: 'order' }).map((g: any) => g.content);
+    const emitted: boolean[] = [];
+    component.stackedChange.subscribe(s => emitted.push(s));
+    expect(component.organizerConfig.showStack).toBeTrue();
+
+    component.onOrganizerViewChange({ type: 'stackToggled', state: { stacked: false } } as any);
+    expect(lanes()).toEqual(['build', 'test', 'build']);
+    expect(component.organizerState.stacked).toBeFalse();
+    const vis = internals().timeline.itemSet;
+    expect(vis.items[1].parent.groupId).toBe(internals().items.get(1).group);
+
+    component.onSearchInput('task 3');
+    expect(lanes()).toEqual(['build']);
+    component.clearSearch();
+    component.refresh();
+    expect(lanes()).toEqual(['build', 'test', 'build']);
+
+    component.onOrganizerViewChange({ type: 'stackToggled', state: { stacked: true } } as any);
+    expect(groupIds().sort()).toEqual(['build', 'test']);
+    expect(emitted).toEqual([false, true]);
+  });
+
+  it('mémorise « Empiler » dans les préférences et revient à defaultStacked à leur effacement', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: { enabled: true, showStack: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+      preferences: { enabled: true, id: 'spec' },
+    };
+    create(config, [task(1, 'build'), task(2, 'build')]);
+    component.setStacked(false);
+    component.savePreferences();
+    fixture.destroy();
+
+    TestBed.resetTestingModule();
+    create(config, [task(1, 'build'), task(2, 'build')]);
+    expect(groupIds().length).toBe(2);
+
+    component.clearPreferences();
+    expect(groupIds()).toEqual(['build']);
+  });
+
   it('ignore le clic sur le regroupement actif quand allowUngroup est false', () => {
     const config: TimelineProvider<Task> = {
       ...baseConfig(),
@@ -423,6 +471,25 @@ describe('TimelineComponent', () => {
     expect(lines.length).toBe(2);
     expect(lines[1]).toContain("'=formula");
     expect(lines[1]).toContain('Intégration');
+  });
+
+  it('exporte le texte d\'un libellé de lane fourni en élément HTML', async () => {
+    const created: Blob[] = [];
+    spyOn(URL, 'createObjectURL').and.callFake((blob: Blob | MediaSource) => {
+      created.push(blob as Blob);
+      return 'blob:spec';
+    });
+    spyOn(URL, 'revokeObjectURL');
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    const content = document.createElement('div');
+    content.innerHTML = '<b>Intégration</b>\n  <span>continue</span>';
+    create({ ...baseConfig(), groups: [{ id: 'ci', content }], export: { enabled: true } }, [task(1)]);
+
+    component.exportCsv();
+
+    const line = (await created[0].text()).split('\n')[1];
+    expect(line).toContain('Intégration continue');
+    expect(line).not.toContain('[object');
   });
 
   it('n\'exporte rien quand l\'export n\'est pas activé', () => {
@@ -587,6 +654,113 @@ describe('TimelineComponent', () => {
       (FullscreenManager.isActive as jasmine.Spy).and.returnValue(false);
       component.onFullscreenChange();
       expect(internals().timeline.options.height).toBeUndefined();
+    });
+  });
+
+  describe('chargement', () => {
+    const ranged = (): TimelineProvider<Task> => ({ ...baseConfig(), options: { start: T0, end: T0 + 10 * HOUR } });
+    const skeleton = (): HTMLElement | null => root().querySelector('.jqt-timeline-skeleton');
+    const visRoot = (): HTMLElement | null => root().querySelector('.vis-timeline');
+
+    async function until(condition: () => boolean, timeout = 3000): Promise<void> {
+      const limit = Date.now() + timeout;
+      while (!condition() && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 20));
+      fixture.detectChanges();
+    }
+
+    it('révèle la timeline sans attendre un redessin extérieur quand la plage est imposée', async () => {
+      create(ranged(), [task(1), task(2)]);
+      await until(() => visRoot()!.style.visibility === 'visible', 700);
+      expect(visRoot()!.style.visibility).toBe('visible');
+    });
+
+    it('affiche le squelette jusqu\'au premier dessin des items', async () => {
+      create(ranged(), [task(1)]);
+      expect(skeleton()).not.toBeNull();
+      await until(() => component.showSkeleton === false);
+      expect(skeleton()).toBeNull();
+      expect(visRoot()!.style.visibility).toBe('visible');
+    });
+
+    it('attend la config pendant loading, sans message d\'état vide, puis crée la timeline', async () => {
+      TestBed.configureTestingModule({ imports: [TimelineComponent] });
+      fixture = TestBed.createComponent(TimelineComponent<Task>);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput('loading', true);
+      fixture.componentRef.setInput('data', []);
+      fixture.detectChanges();
+      expect(skeleton()!.textContent).toContain('Chargement des données...');
+      expect(root().querySelector('.jqt-timeline-empty')).toBeNull();
+      expect(visRoot()).toBeNull();
+
+      fixture.componentRef.setInput('config', ranged());
+      fixture.componentRef.setInput('data', [task(1)]);
+      fixture.componentRef.setInput('loading', false);
+      fixture.detectChanges();
+      await until(() => component.showSkeleton === false);
+      expect(itemIds()).toEqual([1]);
+    });
+
+    it('diffère les gros volumes en affichant d\'abord le squelette, avec les dernières données', async () => {
+      const rows = (count: number): Task[] => Array.from({ length: count }, (_, i) => task(i + 1));
+      TestBed.configureTestingModule({ imports: [TimelineComponent] });
+      fixture = TestBed.createComponent(TimelineComponent<Task>);
+      component = fixture.componentInstance;
+      component.config = ranged();
+      component.data = rows(400);
+      let ready = 0;
+      component.timelineReady.subscribe(() => ready++);
+      fixture.detectChanges();
+      expect(skeleton()).not.toBeNull();
+      expect(visRoot()).toBeNull();
+
+      fixture.componentRef.setInput('data', rows(401));
+      fixture.detectChanges();
+      await until(() => component.showSkeleton === false);
+      expect(component.matchedCount).toBe(401);
+      expect(ready).toBe(1);
+    });
+
+    it('réaffiche le squelette avant de recalculer un gros volume quand « Empiler » change', async () => {
+      const config: TimelineProvider<Task> = {
+        ...ranged(),
+        organizer: { enabled: true, showStack: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+      };
+      create(config, Array.from({ length: 301 }, (_, i) => task(i + 1)));
+      await until(() => component.showSkeleton === false);
+
+      component.setStacked(false);
+      fixture.detectChanges();
+      expect(skeleton()).not.toBeNull();
+      expect(groupIds().length).toBe(1);
+
+      await until(() => component.showSkeleton === false);
+      expect(groupIds().length).toBe(301);
+    });
+
+    it('n\'actualise pas les items en cours pendant qu\'un recalcul est différé', async () => {
+      const config: TimelineProvider<Task> = { ...ranged(), inProgress: { enabled: true, refreshMs: 10 } };
+      create(config, Array.from({ length: 301 }, (_, i) => task(i + 1, 'build', 'ci', null)));
+      await until(() => component.showSkeleton === false);
+      spyOn(window, 'requestAnimationFrame').and.returnValue(1);
+      component.busy = true;
+      const refresh = spyOn(internals(), 'syncData');
+
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(refresh).not.toHaveBeenCalled();
+
+      component.busy = false;
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    it('abandonne le calcul différé à la destruction', async () => {
+      create(ranged(), Array.from({ length: 400 }, (_, i) => task(i + 1)));
+      let ready = false;
+      component.timelineReady.subscribe(() => (ready = true));
+      fixture.destroy();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(ready).toBeFalse();
     });
   });
 
