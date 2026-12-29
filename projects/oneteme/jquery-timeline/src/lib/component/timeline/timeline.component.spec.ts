@@ -473,6 +473,25 @@ describe('TimelineComponent', () => {
     expect(lines[1]).toContain('Intégration');
   });
 
+  it('exporte le texte d\'un libellé de lane fourni en élément HTML', async () => {
+    const created: Blob[] = [];
+    spyOn(URL, 'createObjectURL').and.callFake((blob: Blob | MediaSource) => {
+      created.push(blob as Blob);
+      return 'blob:spec';
+    });
+    spyOn(URL, 'revokeObjectURL');
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    const content = document.createElement('div');
+    content.innerHTML = '<b>Intégration</b>\n  <span>continue</span>';
+    create({ ...baseConfig(), groups: [{ id: 'ci', content }], export: { enabled: true } }, [task(1)]);
+
+    component.exportCsv();
+
+    const line = (await created[0].text()).split('\n')[1];
+    expect(line).toContain('Intégration continue');
+    expect(line).not.toContain('[object');
+  });
+
   it('n\'exporte rien quand l\'export n\'est pas activé', () => {
     const spy = spyOn(URL, 'createObjectURL');
     create(baseConfig(), [task(1)]);

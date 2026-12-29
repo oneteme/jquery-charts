@@ -76,6 +76,11 @@ export function downloadCsv(csv: string, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Libellé d'une lane, fourni en texte ou en élément HTML. */
+export function groupLabelText(content: unknown): string {
+  return content instanceof Node ? (content.textContent ?? '').replace(/\s+/g, ' ').trim() : String(content);
+}
+
 function stripHtml(value: unknown): string {
   return typeof value === 'string' ? value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : '';
 }

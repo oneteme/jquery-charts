@@ -14,7 +14,7 @@ import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
 import { TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent } from '../../model/jquery-timeline.model';
 import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token';
 import { DataSetSync } from '../../service/timeline-dataset';
-import { buildTimelineCsv, downloadCsv } from '../../service/timeline-export';
+import { buildTimelineCsv, downloadCsv, groupLabelText } from '../../service/timeline-export';
 import {
   buildFilterSlices, presetToSelection, selectionToPreset, TimelineFilterSelection, TimelineFilterSlices,
 } from '../../service/timeline-filters';
@@ -470,7 +470,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const config = this.config?.export;
     if (config?.enabled !== true) return;
     const groupLabels = new Map<TimelineId, string>();
-    for (const group of this.groups.get()) groupLabels.set(group.id, String(group.content ?? group.id));
+    for (const group of this.groups.get()) groupLabels.set(group.id, groupLabelText(group.content ?? group.id));
     const csv = buildTimelineCsv({
       items: this.model.shownItems,
       rows: this.model.rows,
