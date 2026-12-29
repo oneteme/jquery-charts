@@ -22,11 +22,11 @@ npm install @oneteme/jquery-core @oneteme/jquery-organizer @oneteme/jquery-timel
 | `@angular/material`, `@angular/cdk` | `^16.1.0` |
 | `vis-timeline` | `^7.7.3 \|\| ^8.0.0` |
 | `vis-data` | `^7.1.9 \|\| ^8.0.0` |
-| `@oneteme/jquery-core` | `^0.0.40` |
-| `@oneteme/jquery-organizer` | `^0.0.14` |
+| `@oneteme/jquery-core` | `^0.0.42` |
+| `@oneteme/jquery-organizer` | `^0.0.16` |
 
 > `vis-timeline` 7.x s'utilise avec `vis-data` 7.x, `vis-timeline` 8.x avec `vis-data` 8.x (exigence de vis-timeline 8).
-> La lib est validée (tests et build) sur `vis-timeline` 7.7.4 et 8.5.6.
+> Les tests et le build tournent sur `vis-timeline` 7.7.4. La version 8.x avait été validée (8.5.6) avant l'ajout de « Empiler » et du squelette de chargement ; elle n'a pas été revérifiée depuis.
 
 Aucune feuille de style à déclarer : le thème par défaut **et** le CSS de `vis-timeline` sont embarqués par le composant.
 
@@ -82,8 +82,9 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `config` | `TimelineProvider<T>` | Configuration (obligatoire). |
-| `loading` | `boolean` | Données en cours de chargement : affiche le squelette ; `config` peut alors être absente. |
+| `config` | `TimelineProvider<T>` | Configuration (obligatoire ; peut arriver plus tard si `loading` est vrai). |
+| `data` | `T[] \| null \| undefined` | Lignes sources. `null` / `undefined` : pas encore chargées (squelette, aucun message « vide »). |
+| `loading` | `boolean` | Données en cours de chargement : affiche le squelette. |
 
 ### Outputs
 
@@ -99,7 +100,7 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 
 ### Méthodes publiques
 
-`setGroupBy(key \| null)`, `setStacked(boolean)`, `clearSearch()`, `exportCsv()`, `savePreferences()`, `clearPreferences()`, `toggleFullscreen()`, `fit()` (cadre tous les items affichés), `refresh()` (recalcule depuis `data` et `config`).
+`setGroupBy(key \| null)`, `setStacked(boolean)`, `clearSearch()`, `exportCsv()`, `savePreferences()`, `clearPreferences()`, `toggleFullscreen()`, `scrollToTop()`, `scrollToBottom()`, `fit()` (cadre tous les items affichés), `refresh()` (recalcule depuis `data` et `config`).
 
 ## API — `TimelineProvider<T>`
 
@@ -152,7 +153,7 @@ legend: {
 }
 ```
 
-`legend` définit le filtre **« Type »** du panneau « Filtrer par » (il n'y a plus de chips). `entries` fixe libellés et ordre ; les types non listés sont détectés dans les données.
+`legend` définit le filtre **« Type »** du panneau « Filtrer par ». `entries` fixe libellés et ordre ; les types non listés sont détectés dans les données.
 `key` (défaut `type`), `label` et `icon` personnalisent le filtre. Une ligne sans type n'est jamais écartée par ce filtre. Le filtre « Type » passe en premier, sauf si `organizer.filters` contient une entrée de même clé : il prend alors sa position.
 
 ### Organizer — `TimelineOrganizerConfig<T>`
@@ -160,7 +161,7 @@ legend: {
 Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 
 - **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le contenu d'origine de l'item (icône, libellé) est conservé ;
-- **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier. Par défaut les lanes sont triées par libellé croissant ; `sortGroups` (reçoit `latestStart`, le début le plus récent de chaque lane) permet un autre ordre, par exemple du plus récent au plus ancien ;
+- **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier. `defaultGroupBy` choisit le regroupement initial ; `allowUngroup: false` empêche de le retirer en recliquant dessus. Par défaut les lanes sont triées par libellé croissant ; `sortGroups` permet un autre ordre : il reçoit pour chaque lane `value`, `label`, `row` (première ligne rencontrée dans l'ordre de `data`) et `latestStart` (début le plus récent). Pour trier sur le premier début, triez `data` par début et comparez les `row` ;
 - **Empiler** (`showStack: true`, en bas de « Grouper par » quand un regroupement est actif) : coché par défaut (`defaultStacked`), les items d'un même groupe partagent une lane. Décoché, chaque item a sa propre lane, nommée d'après son groupe, et les lanes suivent l'ordre chronologique des débuts (`sortGroups` ne s'applique pas). Avec une hauteur fixe et beaucoup d'items, activez `options.verticalScroll` ;
 - **Filtrer par** : choisit quels filtres (Type + `filters`) apparaissent dans le panneau de gauche ;
 - **Plein écran** (`fullscreen: false` pour le retirer) ;
@@ -196,7 +197,7 @@ Quand un filtre est actif, les lanes sans item restant sont masquées (`hideEmpt
 ### Export CSV — `TimelineExportConfig<T>`
 
 Exporte les items **affichés** (après filtres et recherche) : CSV UTF-8 avec BOM, séparateur `,`, valeurs échappées.
-Colonnes par défaut : `Id`, `Libellé` (HTML retiré), `Début`, `Fin` (heure locale, `YYYY-MM-DD HH:mm:ss.SSS`), `Groupe` (libellé de la lane), `Type`.
+Colonnes par défaut : `Id`, `Libellé` (HTML retiré ; vide si `content` est un élément HTML), `Début`, `Fin` (heure locale, `YYYY-MM-DD HH:mm:ss.SSS`), `Groupe` (libellé de la lane ; le texte seul s'il est fourni en élément HTML), `Type`.
 
 ```ts
 export: {
@@ -220,7 +221,7 @@ import { JQTL_I18N } from '@oneteme/jquery-timeline';
 providers: [{ provide: JQTL_I18N, useValue: { searchPlaceholder: 'Search…', emptyState: 'No data', noResults: 'No result' } }]
 ```
 
-Clés : `searchPlaceholder`, `searchClear`, `searchCount`, `filtersLabel`, `filterType`, `groupUnknown`, `emptyState`, `noResults`, `preferencesSaved`, `preferencesCleared`, `exportId`, `exportLabel`, `exportStart`, `exportEnd`, `exportGroup`, `exportType`.
+Clés : `searchPlaceholder`, `searchClear`, `searchCount`, `filtersLabel`, `expandFilterTitle`, `scrollTopTitle`, `scrollBottomTitle`, `filterType`, `groupUnknown`, `loadingState`, `emptyState`, `noResults`, `preferencesSaved`, `preferencesCleared`, `exportId`, `exportLabel`, `exportStart`, `exportEnd`, `exportGroup`, `exportType`.
 Seules les clés fournies remplacent les défauts (français). Les libellés d'axe sont gérés par vis-timeline (`options.locale`).
 
 ## Personnalisation visuelle
@@ -246,7 +247,8 @@ jquery-timeline {
 | Erreurs, en cours | `error-color`, `warning-color`, `in-progress-stripe` |
 | Temps | `custom-time-color`, `current-time-color` |
 | Clusters, tooltip | `cluster-bg`, `cluster-border-color`, `cluster-color`, `tooltip-bg`, `tooltip-color` |
-| Toolbar | `toolbar-control-height`, `count-bg`, `primary-color` |
+| Toolbar | `toolbar-control-height`, `count-bg` |
+| Défilement vertical | `scroll-nav-bg` (boutons), `scrollbar-color` |
 | Squelette de chargement | `skeleton-color`, `skeleton-shine` |
 
 Classes prêtes à l'emploi pour `item.className` : `.error` (liseré rouge), `.client-error` (liseré orange), `.in-progress` (hachures, ajoutée par `inProgress`).
@@ -270,6 +272,7 @@ Le pipeline interne (mapping, recherche, windowing, export, préférences) n'est
 - Les regroupements dynamiques génèrent les lanes depuis **toutes** les données ; les lanes sans item sont ensuite masquées pendant une recherche ou quand un filtre est actif.
 - Le panneau « Filtrer par » utilise le thème de jquery-organizer : ses variables `--jqt-*` partagées ont une valeur par défaut déclarée par le thème de la timeline (`@property`), un thème posé plus haut les surcharge.
 - Le composant observe sa taille (`ResizeObserver`) et se redessine.
+- Avec `options.verticalScroll`, des boutons « revenir en haut » / « aller en bas » apparaissent après un défilement de l'utilisateur.
 - La copie de visuel (snapshot) n'est pas proposée.
 - Un squelette couvre la timeline pendant `loading`, tant que `data` vaut `null` / `undefined`, et jusqu'au premier dessin. Au-delà de 300 lignes, la création, « Empiler », le regroupement et les filtres sont différés d'une image pour qu'il s'affiche avant le calcul : `timelineReady` est alors émis après `ngAfterViewInit`.
 
@@ -285,7 +288,4 @@ Démonstration et référence : routes `/timeline` et `/api/timeline` de l'appli
 
 ## Publication
 
-```bash
-cd dist/oneteme/jquery-timeline
-npm publish
-```
+Workflow GitHub `release.yml`, case « publish jquery-timeline library ». Publier d'abord les versions de `jquery-core` et `jquery-organizer` exigées en peer dependencies.
