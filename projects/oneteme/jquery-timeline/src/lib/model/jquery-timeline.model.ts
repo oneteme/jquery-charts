@@ -285,6 +285,8 @@ export interface TimelineProvider<T = any> {
 }
 
 export interface TimelineLabels {
+  /** Libellé accessible du squelette de chargement. */
+  loading?: string;
   /** Message quand aucune donnée n'est fournie. */
   empty?: string;
   /** Message quand la recherche ou les filtres ne laissent aucun item. */

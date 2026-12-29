@@ -2,7 +2,7 @@ import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding,
   HostListener, inject, Input, isDevMode, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, ViewEncapsulation,
 } from '@angular/core';
-import { NgIf } from '@angular/common';
+import { NgFor, NgIf } from '@angular/common';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { MatIconModule } from '@angular/material/icon';
 import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
@@ -40,6 +40,13 @@ const STATUS_MESSAGE_MS = 4000;
 const WINDOWING_REFRESH_MS = 150;
 /** Durée des animations de défilement vertical (retour en haut ou en bas). */
 const SCROLL_DURATION_MS = 400;
+/** Au-delà, le calcul est différé d'une image : le squelette est affiché avant que le navigateur ne soit bloqué. */
+const HEAVY_ROWS = 300;
+/** Lignes du squelette de chargement : position et largeur de chaque barre, en %. Répétées pour remplir les grandes hauteurs. */
+const SKELETON_BARS = [
+  { left: 2, width: 38 }, { left: 14, width: 22 }, { left: 30, width: 46 }, { left: 10, width: 16 },
+  { left: 52, width: 28 }, { left: 38, width: 40 }, { left: 66, width: 18 }, { left: 24, width: 34 },
+];
 
 /**
  * Défilement vertical interne de vis-timeline, absent des typings. L'offset est négatif ou nul : 0 = tout en haut.
@@ -81,7 +88,7 @@ function sameEntry(a: object, b: object): boolean {
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgIf, MatIconModule, TimelineOrganizerButtonComponent, SlicePanelComponent],
+  imports: [NgFor, NgIf, MatIconModule, TimelineOrganizerButtonComponent, SlicePanelComponent],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,6 +97,8 @@ function sameEntry(a: object, b: object): boolean {
 export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnDestroy {
   @Input({ required: true }) config!: TimelineProvider<T>;
   @Input() data: T[] | null | undefined = [];
+  /** Données en cours de chargement : affiche le squelette ; `config` peut alors être absente. */
+  @Input() loading = false;
 
   @Output() itemClick = new EventEmitter<TimelineItemEvent<T>>();
   @Output() itemDoubleClick = new EventEmitter<TimelineItemEvent<T>>();
@@ -126,8 +135,16 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   /** Boutons « retour en haut » / « aller en bas » : affichés après un déplacement vertical de l'utilisateur, selon la position. */
   showScrollTop = false;
   showScrollBottom = false;
+  /** Calcul différé en attente. */
+  busy = false;
+  readonly skeletonBars = [...SKELETON_BARS, ...SKELETON_BARS];
 
   private timeline?: Timeline;
+  private viewReady = false;
+  /** `false` tant que vis-timeline n'a pas terminé son premier dessin (la timeline est alors invisible). */
+  private drawn = false;
+  private pendingFrame?: number;
+  private pendingTask?: ReturnType<typeof setTimeout>;
   private scrollFrame?: number;
   /** Vrai dès que l'utilisateur a déplacé la timeline verticalement (réinitialisé au montage). */
   private verticalMoved = false;
@@ -203,38 +220,37 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   get searchPlaceholder(): string { return this.config?.search?.placeholder ?? this.i18n.searchPlaceholder; }
 
+  /** Attente des données, calcul différé, ou premier dessin d'items par vis-timeline. */
+  get showSkeleton(): boolean {
+    if (this.loading || this.data == null || this.busy) return true;
+    return !this.drawn && this.searchedItems.length > 0;
+  }
+
+  get loadingLabel(): string { return this.config?.labels?.loading ?? this.i18n.loadingState; }
+
+  private get isHeavy(): boolean { return (this.data?.length ?? 0) > HEAVY_ROWS; }
+
   /** Message d'état vide ; `null` tant que les données ne sont pas fournies ou si au moins un item est affiché. */
   get emptyMessage(): string | null {
-    if (this.data == null) return null;
+    if (this.data == null || !this.config) return null;
     if (this.allItems.length === 0) return this.config?.labels?.empty ?? this.i18n.emptyState;
     if (this.searchedItems.length === 0) return this.config?.labels?.noResults ?? this.i18n.noResults;
     return null;
   }
 
   ngAfterViewInit(): void {
-    this.applyInitialQuery();
-    this.applyInitialFilters();
-    this.applyInitialFields();
-    this.applyInitialGroupBy();
-    this.applyInitialStacked();
-    this.syncPreferences();
-    this.filtersCollapsed = this.config?.organizer?.filterPanel?.collapsed === true;
-    this.rebuildFilterPanel();
-    this.syncData();
-    this.syncGroups();
-    this.refreshOrganizer();
-    this.zone.runOutsideAngular(() => {
-      this.mountTimeline(this.buildOptions());
-      this.syncProgressTimer();
-      this.observeResize();
-    });
-    this.fitIfNeeded();
+    this.viewReady = true;
+    if (this.config) this.initialize();
     this.cdr.detectChanges();
-    this.timelineReady.emit(this.timeline);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (!this.timeline) return;
+    // sans config (chargement en cours), la timeline reste en l'état sous le squelette
+    if (!this.viewReady || !this.config) return;
+    if (!this.timeline) {
+      if (changes['config'] || changes['data']) this.initialize();
+      return;
+    }
     this.zone.runOutsideAngular(() => {
       if (changes['config']) {
         this.applyInitialQuery();
@@ -256,7 +272,73 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     });
   }
 
+  /** Applique la config puis crée la timeline, après une image pour les gros volumes. */
+  private initialize(): void {
+    this.applyInitialQuery();
+    this.applyInitialFilters();
+    this.applyInitialFields();
+    this.applyInitialGroupBy();
+    this.applyInitialStacked();
+    this.syncPreferences();
+    this.filtersCollapsed = this.config.organizer?.filterPanel?.collapsed === true;
+    this.rebuildFilterPanel();
+    this.refreshOrganizer();
+    if (this.isHeavy) {
+      this.afterPaint(() => this.mount());
+    } else {
+      this.cancelPendingTask();
+      this.mount();
+    }
+  }
+
+  private mount(): void {
+    try {
+      this.syncData();
+      this.syncGroups();
+      this.refreshOrganizer();
+      this.zone.runOutsideAngular(() => {
+        this.mountTimeline(this.buildOptions());
+        this.syncProgressTimer();
+        this.observeResize();
+      });
+      this.fitIfNeeded();
+    } catch (error) {
+      this.drawn = true;
+      throw error;
+    }
+    this.cdr.detectChanges();
+    this.zone.run(() => this.timelineReady.emit(this.timeline));
+  }
+
+  /** Exécute `task` une fois l'écran repeint avec le squelette ; une tâche en attente est remplacée. */
+  private afterPaint(task: () => void): void {
+    this.cancelPendingTask();
+    this.busy = true;
+    this.cdr.markForCheck();
+    this.zone.runOutsideAngular(() => {
+      this.pendingFrame = requestAnimationFrame(() => {
+        this.pendingTask = setTimeout(() => {
+          this.busy = false;
+          try {
+            task();
+          } finally {
+            this.cdr.detectChanges();
+          }
+        });
+      });
+    });
+  }
+
+  private cancelPendingTask(): void {
+    if (this.pendingFrame !== undefined) cancelAnimationFrame(this.pendingFrame);
+    clearTimeout(this.pendingTask);
+    this.pendingFrame = undefined;
+    this.pendingTask = undefined;
+    this.busy = false;
+  }
+
   ngOnDestroy(): void {
+    this.cancelPendingTask();
     clearTimeout(this.searchTimer);
     clearTimeout(this.statusTimer);
     clearTimeout(this.rangeTimer);
@@ -281,6 +363,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Recalcule la timeline depuis `data` et `config` : à appeler après une mutation en place, que OnPush ne détecte pas. */
   refresh(): void {
+    if (!this.config) return;
     this.rebuildFilterPanel();
     this.refreshAndRender();
   }
@@ -310,7 +393,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const next = known ? key : null;
     if (next === this.groupByKey) return;
     this.groupByKey = next;
-    this.refreshAndRender();
+    this.refreshWithFeedback();
     this.groupByChange.emit(next);
   }
 
@@ -318,7 +401,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   setStacked(stacked: boolean): void {
     if (stacked === this.stacked) return;
     this.stacked = stacked;
-    this.refreshAndRender();
+    this.refreshWithFeedback();
     this.stackedChange.emit(stacked);
   }
 
@@ -369,7 +452,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const selection = presetToSelection(this.filterSlices.keys, active);
     if (sameSelection(selection, this.filterSelection)) return;
     this.filterSelection = selection;
-    this.refreshAndRender();
+    this.refreshWithFeedback();
     this.filtersChange.emit(this.cloneSelection());
   }
 
@@ -390,7 +473,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const changed = !sameSelection(selection, this.filterSelection);
     this.filterSelection = selection;
     this.rebuildFilterPanel(false);
-    this.refreshAndRender();
+    this.refreshWithFeedback();
     if (changed) this.filtersChange.emit(this.cloneSelection());
   }
 
@@ -414,8 +497,19 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Recalcule items, groupes et Organizer hors zone, puis demande un rafraîchissement du template. */
   private refreshAndRender(): void {
-    this.zone.runOutsideAngular(() => this.syncAll());
+    // sans config, ou tant que la création est différée, `ngOnChanges` ou `mount` feront le calcul
+    if (this.config && (this.timeline || !this.busy)) this.zone.runOutsideAngular(() => this.syncAll());
     this.cdr.markForCheck();
+  }
+
+  /** Rafraîchissement demandé par un menu ou le panneau : différé pour les gros volumes. */
+  private refreshWithFeedback(): void {
+    if (!this.timeline || !this.isHeavy) {
+      this.refreshAndRender();
+      return;
+    }
+    this.refreshOrganizer();
+    this.afterPaint(() => this.refreshAndRender());
   }
 
   private syncAll(): void {
@@ -668,7 +762,24 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       options.start = range.start;
       options.end = range.end;
     }
-    const timeline = new Timeline(this.host.nativeElement, this.items, options);
+    this.drawn = false;
+    // vis ne révèle la timeline qu'au dessin qui suit `rangechanged` (émis 200 ms après le cadrage) : sans ce
+    // redessin, il faut attendre le prochain rafraîchissement de la barre « maintenant », jusqu'à 1 s.
+    const reveal = (): void => timeline.redraw();
+    const { onInitialDrawComplete } = options;
+    const timeline: Timeline = new Timeline(this.host.nativeElement, this.items, {
+      ...options,
+      onInitialDrawComplete: () => {
+        if (this.timeline !== timeline) return;
+        timeline.off('rangechanged', reveal);
+        this.zone.run(() => {
+          this.drawn = true;
+          this.cdr.markForCheck();
+        });
+        onInitialDrawComplete?.();
+      },
+    });
+    timeline.on('rangechanged', reveal);
     this.timeline = timeline;
     if (this.hasGroups) timeline.setGroups(this.groups);
     this.groupsBound = this.hasGroups;
@@ -949,7 +1060,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.progressMs = interval;
     if (interval === undefined) return;
     this.progressTimer = setInterval(() => {
-      if (this.hasInProgress && !document.hidden) this.syncData();
+      if (this.config && this.hasInProgress && !document.hidden) this.syncData();
     }, interval);
   }
 

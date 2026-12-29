@@ -47,8 +47,17 @@
     </timeline-organizer-button>
   </div>
 </div>
-  <div class="jqt-timeline-main">
-    <div class="jqt-timeline-empty" role="status" *ngIf="emptyMessage as message">{{ message }}</div>
+  <div class="jqt-timeline-main" [class.is-loading]="showSkeleton" [attr.aria-busy]="showSkeleton">
+    <div class="jqt-timeline-skeleton" role="status" *ngIf="showSkeleton" [class.is-delayed]="loading || data == null">
+      <span class="jqt-timeline-skeleton-text">{{ loadingLabel }}</span>
+      <div class="jqt-timeline-skeleton-row" aria-hidden="true" *ngFor="let bar of skeletonBars">
+        <span class="jqt-timeline-skeleton-label"></span>
+        <span class="jqt-timeline-skeleton-track">
+          <span class="jqt-timeline-skeleton-bar" [style.left.%]="bar.left" [style.width.%]="bar.width"></span>
+        </span>
+      </div>
+    </div>
+    <div class="jqt-timeline-empty" role="status" *ngIf="!showSkeleton && emptyMessage as message">{{ message }}</div>
     <div class="jqt-timeline-status" role="status" *ngIf="statusMessage">{{ statusMessage }}</div>
     <div #host class="jqt-timeline-host"></div>
     <div *ngIf="showScrollTop || showScrollBottom" class="jqt-timeline-scroll-nav">

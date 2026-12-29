@@ -83,7 +83,7 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 | Input | Type | Description |
 | --- | --- | --- |
 | `config` | `TimelineProvider<T>` | Configuration (obligatoire). |
-| `data` | `T[] \| null \| undefined` | Lignes sources. `null` / `undefined` : pas encore chargées (aucun message « vide »). |
+| `loading` | `boolean` | Données en cours de chargement : affiche le squelette ; `config` peut alors être absente. |
 
 ### Outputs
 
@@ -114,7 +114,7 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 | `search` / `legend` / `organizer` / `export` / `preferences` | Voir ci-dessous. |
 | `options` | `TimelineOptions` vis-timeline, fusionnées sur les défauts de la lib (`cluster`, `xss`, `zoomMin`, `locale`...). Une option retirée d'une config à l'autre est réinitialisée : la timeline est alors recréée en conservant la plage visible. |
 | `height` | Hauteur CSS (`'400px'`). Défaut : hauteur du contenu. |
-| `labels` | `{ empty?, noResults? }` : messages propres à cette timeline (prioritaires sur `JQTL_I18N`). |
+| `labels` | `{ loading?, empty?, noResults? }` : messages propres à cette timeline (prioritaires sur `JQTL_I18N`). |
 
 ### `config.item` — `TimelineItemProvider<T>`
 
@@ -247,6 +247,7 @@ jquery-timeline {
 | Temps | `custom-time-color`, `current-time-color` |
 | Clusters, tooltip | `cluster-bg`, `cluster-border-color`, `cluster-color`, `tooltip-bg`, `tooltip-color` |
 | Toolbar | `toolbar-control-height`, `count-bg`, `primary-color` |
+| Squelette de chargement | `skeleton-color`, `skeleton-shine` |
 
 Classes prêtes à l'emploi pour `item.className` : `.error` (liseré rouge), `.client-error` (liseré orange), `.in-progress` (hachures, ajoutée par `inProgress`).
 
@@ -270,6 +271,7 @@ Le pipeline interne (mapping, recherche, windowing, export, préférences) n'est
 - Le panneau « Filtrer par » utilise le thème de jquery-organizer : ses variables `--jqt-*` partagées ont une valeur par défaut déclarée par le thème de la timeline (`@property`), un thème posé plus haut les surcharge.
 - Le composant observe sa taille (`ResizeObserver`) et se redessine.
 - La copie de visuel (snapshot) n'est pas proposée.
+- Un squelette couvre la timeline pendant `loading`, tant que `data` vaut `null` / `undefined`, et jusqu'au premier dessin. Au-delà de 300 lignes, la création, « Empiler », le regroupement et les filtres sont différés d'une image pour qu'il s'affiche avant le calcul : `timelineReady` est alors émis après `ngAfterViewInit`.
 
 ## Build et tests
 

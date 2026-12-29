@@ -205,6 +205,74 @@ jquery-timeline {
     display: flex;
     flex-direction: column;
   }
+  // Squelette de chargement : recouvre la zone de la timeline jusqu'à son premier dessin.
+  .jqt-timeline-main.is-loading { min-height: 200px; }
+  .jqt-timeline-skeleton {
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    overflow: hidden;
+    border: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+    border-radius: tok(border-radius, 6px);
+    background: tok(bg, #ffffff, jqt-surface-color);
+
+    // Attente des données : apparition différée, une réponse rapide ne provoque pas de flash.
+    &.is-delayed { animation: jqt-timeline-skeleton-in 120ms ease-out 120ms both; }
+
+    // Reflet animé par `transform` : il reste fluide pendant que le JavaScript calcule.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, tok(skeleton-shine, rgba(255, 255, 255, 0.7)), transparent);
+      transform: translateX(-100%);
+      animation: jqt-timeline-skeleton-shine 1.4s linear infinite;
+    }
+  }
+  .jqt-timeline-skeleton-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .jqt-timeline-skeleton-row {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    border-bottom: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+  }
+  .jqt-timeline-skeleton-label {
+    width: 96px;
+    height: 10px;
+    margin: 0 12px;
+    border-radius: 4px;
+    background: tok(skeleton-color, #e9ecf1);
+  }
+  .jqt-timeline-skeleton-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 100%;
+    border-left: 1px solid tok(border-color, #e5e7eb, jqt-border-color);
+  }
+  .jqt-timeline-skeleton-bar {
+    position: absolute;
+    top: 9px;
+    height: 16px;
+    border-radius: 4px;
+    background: tok(skeleton-color, #e9ecf1);
+  }
+  @keyframes jqt-timeline-skeleton-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes jqt-timeline-skeleton-shine {
+    to { transform: translateX(100%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .jqt-timeline-skeleton::after { display: none; }
+  }
   // Conteneur néomorphique fixe en haut à droite de la timeline (reste en place pendant le défilement vertical) :
   // bouton « retour en haut », séparateur, bouton « aller en bas ». Même rayon que la timeline.
   .jqt-timeline-scroll-nav {
