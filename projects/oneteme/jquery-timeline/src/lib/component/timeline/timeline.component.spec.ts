@@ -138,7 +138,7 @@ describe('TimelineComponent', () => {
 
     component.clearSearch();
     expect(itemIds().length).toBe(2);
-    expect(groupIds().length).toBe(2);
+    expect(internals().groups.get({ order: 'order' }).map((g: any) => g.id)).toEqual(['ci', 'ops']);
   });
 
   it('applique la requête initiale de la config', () => {
@@ -298,6 +298,54 @@ describe('TimelineComponent', () => {
     expect(groupIds().sort()).toEqual(['BUILD', 'TEST']);
     expect(vis.items[1].parent.groupId).toBe('BUILD');
     expect(vis.items[1].groupShowing).toBe(true);
+  });
+
+  it('« Empiler » décoché : une lane par item, chronologique, conservée après recherche et rafraîchissement', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      search: { enabled: true, debounceMs: 0 },
+      organizer: { enabled: true, showStack: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+    };
+    create(config, [task(3, 'build'), task(1, 'build'), task(2, 'test')]);
+    const lanes = (): string[] => internals().groups.get({ order: 'order' }).map((g: any) => g.content);
+    const emitted: boolean[] = [];
+    component.stackedChange.subscribe(s => emitted.push(s));
+    expect(component.organizerConfig.showStack).toBeTrue();
+
+    component.onOrganizerViewChange({ type: 'stackToggled', state: { stacked: false } } as any);
+    expect(lanes()).toEqual(['build', 'test', 'build']);
+    expect(component.organizerState.stacked).toBeFalse();
+    const vis = internals().timeline.itemSet;
+    expect(vis.items[1].parent.groupId).toBe(internals().items.get(1).group);
+
+    component.onSearchInput('task 3');
+    expect(lanes()).toEqual(['build']);
+    component.clearSearch();
+    component.refresh();
+    expect(lanes()).toEqual(['build', 'test', 'build']);
+
+    component.onOrganizerViewChange({ type: 'stackToggled', state: { stacked: true } } as any);
+    expect(groupIds().sort()).toEqual(['build', 'test']);
+    expect(emitted).toEqual([false, true]);
+  });
+
+  it('mémorise « Empiler » dans les préférences et revient à defaultStacked à leur effacement', () => {
+    const config: TimelineProvider<Task> = {
+      ...baseConfig(),
+      organizer: { enabled: true, showStack: true, groupBy: [{ key: 'kind', label: 'Type', group: field('kind') }], defaultGroupBy: 'kind' },
+      preferences: { enabled: true, id: 'spec' },
+    };
+    create(config, [task(1, 'build'), task(2, 'build')]);
+    component.setStacked(false);
+    component.savePreferences();
+    fixture.destroy();
+
+    TestBed.resetTestingModule();
+    create(config, [task(1, 'build'), task(2, 'build')]);
+    expect(groupIds().length).toBe(2);
+
+    component.clearPreferences();
+    expect(groupIds()).toEqual(['build']);
   });
 
   it('ignore le clic sur le regroupement actif quand allowUngroup est false', () => {

@@ -94,11 +94,12 @@ Créez un nouvel objet `config` pour que les changements de configuration soient
 | `searchChange` | `string` | Requête appliquée (après debounce). |
 | `filtersChange` | `Record<string, string[]>` | Valeurs sélectionnées dans « Filtrer par », par clé de filtre. |
 | `groupByChange` | `string \| null` | Regroupement actif de l'Organizer. |
+| `stackedChange` | `boolean` | État de l'option « Empiler ». |
 | `timelineReady` | `Timeline` | Instance vis-timeline native (`setWindow`, `focus`, ...). |
 
 ### Méthodes publiques
 
-`setGroupBy(key \| null)`, `clearSearch()`, `exportCsv()`, `savePreferences()`, `clearPreferences()`, `toggleFullscreen()`, `fit()` (cadre tous les items affichés), `refresh()` (recalcule depuis `data` et `config`).
+`setGroupBy(key \| null)`, `setStacked(boolean)`, `clearSearch()`, `exportCsv()`, `savePreferences()`, `clearPreferences()`, `toggleFullscreen()`, `fit()` (cadre tous les items affichés), `refresh()` (recalcule depuis `data` et `config`).
 
 ## API — `TimelineProvider<T>`
 
@@ -160,6 +161,7 @@ Nécessite `@oneteme/jquery-organizer`. Le bouton de la toolbar propose :
 
 - **Champs** (`fields`) : sélection unique (un seul champ actif à la fois, comme un tableau). Le champ actif remplace le libellé de l'item (`target: 'label'` ou `'both'`) et/ou s'ajoute au tooltip (`'tooltip'` ou `'both'`). Si la valeur est vide pour une ligne, le contenu d'origine de l'item (icône, libellé) est conservé ;
 - **Grouper par** (`groupBy`) : regroupement dynamique qui remplace les lanes par celles de la clé choisie ; les items sans valeur vont dans la lane « Non renseigné » (`fallbackLabel`), placée en dernier. Par défaut les lanes sont triées par libellé croissant ; `sortGroups` (reçoit `latestStart`, le début le plus récent de chaque lane) permet un autre ordre, par exemple du plus récent au plus ancien ;
+- **Empiler** (`showStack: true`, en bas de « Grouper par » quand un regroupement est actif) : coché par défaut (`defaultStacked`), les items d'un même groupe partagent une lane. Décoché, chaque item a sa propre lane, nommée d'après son groupe, et les lanes suivent l'ordre chronologique des débuts (`sortGroups` ne s'applique pas). Avec une hauteur fixe et beaucoup d'items, activez `options.verticalScroll` ;
 - **Filtrer par** : choisit quels filtres (Type + `filters`) apparaissent dans le panneau de gauche ;
 - **Plein écran** (`fullscreen: false` pour le retirer) ;
 - **Exporter** et **Préférences** si `export` / `preferences` sont activés (le bouton est alors affiché même sans `organizer.enabled`).
@@ -206,8 +208,8 @@ export: {
 
 ### Préférences — `TimelinePreferencesConfig`
 
-`preferences: { enabled: true, id: 'ci-timeline' }` ajoute « Sauvegarder » et « Réinitialiser » au menu. La vue (valeurs de filtres, filtres affichés, champs visibles, regroupement) est stockée dans
-`localStorage` sous la clé `jqtl_prefs_<id>` et **prime** sur `organizer.initialFilters` / `fields[].visible` / `defaultGroupBy` au chargement. `id` doit être stable et propre à chaque timeline.
+`preferences: { enabled: true, id: 'ci-timeline' }` ajoute « Sauvegarder » et « Réinitialiser » au menu. La vue (valeurs de filtres, filtres affichés, champs visibles, regroupement, « Empiler ») est stockée dans
+`localStorage` sous la clé `jqtl_prefs_<id>` et **prime** sur `organizer.initialFilters` / `fields[].visible` / `defaultGroupBy` / `defaultStacked` au chargement. `id` doit être stable et propre à chaque timeline.
 L'ancien format (types masqués) est lu : seul le regroupement est conservé.
 
 ## Textes — `JQTL_I18N`

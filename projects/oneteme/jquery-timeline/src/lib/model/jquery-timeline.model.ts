@@ -184,7 +184,10 @@ export interface TimelineGroupByDef<T = any> {
   group: DataProvider<TimelineId | undefined>;
   /** Libellé de la lane d'une valeur de groupe. Par défaut : la valeur elle-même. */
   groupLabel?: (value: TimelineId, row: T) => string;
-  /** Ordre des lanes. Par défaut : libellé en ordre naturel croissant. La lane « non renseigné » reste toujours en dernier. */
+  /**
+   * Ordre des lanes. Par défaut : libellé en ordre naturel croissant. La lane « non renseigné » reste toujours en dernier.
+   * Sans effet quand « Empiler » est décoché : les lanes suivent alors l'ordre chronologique.
+   */
   sortGroups?: (a: TimelineGroupSortEntry<T>, b: TimelineGroupSortEntry<T>) => number;
   /** Libellé de la lane des lignes sans groupe. Par défaut : texte `groupUnknown` de `JQTL_I18N`. */
   fallbackLabel?: string;
@@ -213,6 +216,13 @@ export interface TimelineOrganizerConfig<T = any> {
   defaultGroupBy?: string;
   /** Par défaut `true` : un clic sur le regroupement actif le retire. `false` : ce clic ne change rien. */
   allowUngroup?: boolean;
+  /** Affiche l'option « Empiler » dans « Grouper par », quand un regroupement est actif. Par défaut : `false`. */
+  showStack?: boolean;
+  /**
+   * Par défaut `true` : les items d'un même groupe partagent une lane. `false` : une lane par item,
+   * nommée d'après son groupe, dans l'ordre chronologique.
+   */
+  defaultStacked?: boolean;
   /** Filtres proposés (« Filtrer par »). Le filtre « Type » défini par `legend` vient en premier, sauf si une entrée de même clé est listée ici : il prend alors sa position. */
   filters?: TimelineFilterDef<T>[];
   /** Valeurs sélectionnées au chargement, par clé de filtre. Un filtre sélectionné ici est affiché (et coché dans l'Organizer) ; sans sélection, le panneau reste masqué. */

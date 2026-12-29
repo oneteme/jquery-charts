@@ -10,10 +10,11 @@ import { OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelCompon
 import { DataSet } from 'vis-data';
 import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
 import {
-  TimelineFieldDef, TimelineFilterDef, TimelineGroupByDef, TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent,
+  TimelineFieldDef, TimelineFilterDef, TimelineGroupByDef, TimelineGroupDef, TimelineId, TimelineItemEvent, TimelineProvider,
+  TimelineRangeEvent,
 } from '../../model/jquery-timeline.model';
 import { mapTimelineItems } from '../../service/timeline-mapper';
-import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, withGroupTitles } from '../../service/timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, unstackItems, withGroupTitles } from '../../service/timeline-groups';
 import {
   DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
 } from '../../service/timeline-windowing';
@@ -99,6 +100,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   @Output() filtersChange = new EventEmitter<TimelineFilterSelection>();
   /** Regroupement actif de l'Organizer (clé, ou `null` s'il est désactivé). */
   @Output() groupByChange = new EventEmitter<string | null>();
+  /** État de l'option « Empiler » de « Grouper par ». */
+  @Output() stackedChange = new EventEmitter<boolean>();
   /** Émis une fois l'instance vis-timeline créée : permet d'accéder à l'API native. */
   @Output() timelineReady = new EventEmitter<Timeline>();
 
@@ -146,6 +149,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private selectedField: string | null = null;
   private groupByKey: string | null = null;
   private lastDefaultGroupBy: string | undefined;
+  private stacked = true;
+  private lastDefaultStacked: boolean | undefined;
+  /** Lanes du regroupement non empilé ; `null` quand les lanes sont déduites des valeurs de groupe. */
+  private unstackedGroups: TimelineGroupDef[] | null = null;
   private preferences: TimelinePreferencesManager | null = null;
   private preferencesId?: string;
   private hasSavedPreferences = false;
@@ -209,6 +216,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.applyInitialFilters();
     this.applyInitialFields();
     this.applyInitialGroupBy();
+    this.applyInitialStacked();
     this.syncPreferences();
     this.filtersCollapsed = this.config?.organizer?.filterPanel?.collapsed === true;
     this.rebuildFilterPanel();
@@ -233,6 +241,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
         this.applyInitialFilters();
         this.applyInitialFields();
         this.applyInitialGroupBy();
+        this.applyInitialStacked();
         this.syncPreferences();
         this.applyOptions();
         this.syncCustomTimes();
@@ -305,6 +314,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.groupByChange.emit(next);
   }
 
+  /** Empile les items d'un même groupe sur une lane, ou donne à chaque item sa lane (sans effet sans regroupement actif). */
+  setStacked(stacked: boolean): void {
+    if (stacked === this.stacked) return;
+    this.stacked = stacked;
+    this.refreshAndRender();
+    this.stackedChange.emit(stacked);
+  }
+
   async toggleFullscreen(): Promise<void> {
     try {
       await FullscreenManager.toggle(this.el.nativeElement);
@@ -339,6 +356,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
         return;
       }
       this.setGroupBy(key === this.groupByKey ? null : key);
+    } else if (event.type === 'stackToggled') {
+      this.setStacked(event.state.stacked !== false);
     } else if (event.type === 'sliceSelected') {
       const shown = new Set(event.state.selectedSlices ?? []);
       this.setHiddenFilters(new Set(this.filterDefs.filter(f => !shown.has(f.key)).map(f => f.key)));
@@ -421,6 +440,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       fields: menus && this.fieldDefs.length ? this.fieldDefs.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
       groups: menus && organizer.groupBy?.length ? organizer.groupBy.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
       slices: hasFilters ? this.filterDefs.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
+      showStack: menus && organizer.showStack === true,
       buttonLabel: organizer?.buttonLabel,
       buttonIcon: organizer?.buttonIcon,
       showButtonIcon: organizer?.showButtonIcon,
@@ -438,6 +458,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.organizerState = {
       visibleFields: this.selectedField ? [this.selectedField] : [],
       selectedGroupBy: this.groupByKey ?? undefined,
+      stacked: this.stacked,
       selectedSlices: this.filterDefs.filter(f => !this.hiddenFilters.has(f.key)).map(f => f.key),
     };
   }
@@ -462,7 +483,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     downloadCsv(csv, config.filename ?? 'timeline.csv');
   }
 
-  /** Mémorise les filtres, les champs et le regroupement courants. */
+  /** Mémorise les filtres, les champs, le regroupement et l'option « Empiler ». */
   savePreferences(): void {
     if (!this.preferences) return;
     this.preferences.save({
@@ -470,6 +491,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       hiddenFilters: [...this.hiddenFilters],
       fields: this.selectedField ? [this.selectedField] : [],
       groupBy: this.groupByKey,
+      stacked: this.config.organizer?.showStack ? this.stacked : undefined,
     });
     this.hasSavedPreferences = true;
     this.refreshOrganizer();
@@ -484,10 +506,13 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.applyInitialFilters(true);
     this.applyInitialFields(true);
     this.applyInitialGroupBy(true);
+    const wasStacked = this.stacked;
+    this.applyInitialStacked(true);
     this.rebuildFilterPanel(false);
     this.refreshAndRender();
     this.filtersChange.emit(this.cloneSelection());
     this.groupByChange.emit(this.groupByKey);
+    if (this.stacked !== wasStacked) this.stackedChange.emit(this.stacked);
     this.showStatus(this.i18n.preferencesCleared);
   }
 
@@ -524,6 +549,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.selectedField = saved.fields.find(key => knownFields.has(key)) ?? this.selectedField;
     }
     this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
+    if (this.config.organizer?.showStack && saved.stacked !== undefined) this.stacked = saved.stacked;
   }
 
   /**
@@ -579,6 +605,14 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (!force && initial === this.lastDefaultGroupBy) return;
     this.lastDefaultGroupBy = initial;
     this.groupByKey = this.config?.organizer?.groupBy?.some(def => def.key === initial) ? initial! : null;
+  }
+
+  /** `defaultStacked` est appliqué au premier affichage, puis à chaque fois qu'il change. */
+  private applyInitialStacked(force = false): void {
+    const initial = this.config?.organizer?.defaultStacked;
+    if (!force && initial === this.lastDefaultStacked) return;
+    this.lastDefaultStacked = initial;
+    this.stacked = initial !== false;
   }
 
   /** `initialQuery` est appliquée au premier affichage, puis à chaque fois qu'elle change. */
@@ -664,7 +698,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.warnDuplicateIds(mapped.duplicateIds);
     this.rows = mapped.rows;
     this.types = mapped.types;
-    this.allItems = mapped.items;
+    const unstacked = groupBy && !this.stacked
+      ? unstackItems(mapped.items, mapped.rows, groupBy, groupBy.fallbackLabel ?? this.i18n.groupUnknown)
+      : null;
+    this.unstackedGroups = unstacked?.groups ?? null;
+    this.allItems = unstacked?.items ?? mapped.items;
     this.hasInProgress = mapped.hasInProgress;
     this.filterPredicate = buildFilterPredicate(this.filterDefs, this.hiddenFilters, this.filterSelection);
     const filtered = filterItemsByRows(this.allItems, this.rows, this.filterPredicate);
@@ -726,7 +764,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private syncGroups(): void {
     const groupBy = this.activeGroupBy;
     const fallbackLabel = groupBy?.fallbackLabel ?? this.i18n.groupUnknown;
-    const groups = withGroupTitles(buildTimelineGroups(groupBy ? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel) : this.config.groups));
+    const defs = groupBy
+      ? this.unstackedGroups ?? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel)
+      : this.config.groups;
+    // `order` explicite : sinon une lane masquée puis réaffichée est placée en bas par vis-timeline.
+    const groups = withGroupTitles(buildTimelineGroups(defs)).map((group, order) => ({ order, ...group }));
     this.hasGroups = groups.length > 0;
     const hideBySearch = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
     const hideByFilters = this.filterPredicate !== null && this.config.organizer?.hideEmptyGroups !== false;

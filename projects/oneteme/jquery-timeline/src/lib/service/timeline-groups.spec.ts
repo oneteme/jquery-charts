@@ -1,4 +1,23 @@
-import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, UNGROUPED_ID, withGroupTitles } from './timeline-groups';
+import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, UNGROUPED_ID, unstackItems, withGroupTitles } from './timeline-groups';
+
+describe('unstackItems', () => {
+  it('crée une lane par item dans l\'ordre des débuts, sans toucher aux items sans groupe', () => {
+    const items: any[] = [
+      { id: 1, start: 300, content: 'c', group: 'EXECUTE' },
+      { id: 2, start: 100, content: 'a', group: 'EXECUTE' },
+      { id: 3, start: 200, content: 'b', group: UNGROUPED_ID },
+      { id: 4, start: 0, content: 'fond', type: 'background' },
+    ];
+    const rows = new Map(items.map(item => [item.id, item]));
+
+    const result = unstackItems(items, rows, { groupLabel: value => `[${value}]` }, 'Non renseigné');
+
+    expect(result.groups.map(g => g.content)).toEqual(['[EXECUTE]', 'Non renseigné', '[EXECUTE]']);
+    expect(result.groups.map(g => g.id)).toEqual([result.items[1].group, result.items[2].group, result.items[0].group] as any);
+    expect(result.items[3]).toBe(items[3]);
+    expect(items[0].group).toBe('EXECUTE');
+  });
+});
 
 describe('applyGroupBy', () => {
   const provider: any = { id: () => 1, start: () => 0, group: () => 'ignored' };
