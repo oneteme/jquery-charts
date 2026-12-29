@@ -13,40 +13,39 @@
     </slice-panel>
   </div>
   <div class="jqt-timeline-shell">
-<div class="jqt-timeline-toolbar" *ngIf="showToolbar">
-  <div class="jqt-timeline-toolbar-left">
-    <button *ngIf="showFilterExpandBtn" type="button" class="jqt-timeline-filter-expand-btn" [title]="i18n.expandFilterTitle" [attr.aria-label]="i18n.expandFilterTitle" (click)="expandFilterPanel()">
-      <mat-icon class="jqt-timeline-filter-expand-mat-icon">filter_list</mat-icon>
-    </button>
-    <div class="jqt-timeline-search" role="search" *ngIf="showSearchBar">
-      <svg class="jqt-timeline-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
-        <path d="M13 13L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-      </svg>
-      <input
-        class="jqt-timeline-search-input"
-        type="text"
-        autocomplete="off"
-        [value]="searchQuery"
-        [placeholder]="searchPlaceholder"
-        [attr.aria-label]="searchPlaceholder"
-        (input)="onSearchInput($any($event.target).value)"
-        (keydown.escape)="clearSearch()"
-      />
-      <button *ngIf="searchQuery" type="button" class="jqt-timeline-search-clear" [attr.aria-label]="i18n.searchClear" [title]="i18n.searchClear" (click)="clearSearch()">×</button>
-      <span class="jqt-timeline-search-count" role="status" [attr.aria-label]="i18n.searchCount + ' : ' + matchedCount">{{ matchedCount }}</span>
+    <div class="jqt-timeline-toolbar" *ngIf="showToolbar">
+      <div class="jqt-timeline-toolbar-left">
+        <button *ngIf="showFilterExpandBtn" type="button" class="jqt-timeline-filter-expand-btn" [title]="i18n.expandFilterTitle" [attr.aria-label]="i18n.expandFilterTitle" (click)="expandFilterPanel()">
+          <mat-icon class="jqt-timeline-filter-expand-mat-icon">filter_list</mat-icon>
+        </button>
+        <div class="jqt-timeline-search" role="search" *ngIf="showSearchBar">
+          <svg class="jqt-timeline-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M13 13L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <input
+            class="jqt-timeline-search-input"
+            type="text"
+            autocomplete="off"
+            [value]="searchQuery"
+            [placeholder]="searchPlaceholder"
+            [attr.aria-label]="searchPlaceholder"
+            (input)="onSearchInput($any($event.target).value)"
+            (keydown.escape)="clearSearch()"
+          />
+          <button *ngIf="searchQuery" type="button" class="jqt-timeline-search-clear" [attr.aria-label]="i18n.searchClear" [title]="i18n.searchClear" (click)="clearSearch()">×</button>
+          <span class="jqt-timeline-search-count" role="status" [attr.aria-label]="i18n.searchCount + ' : ' + matchedCount">{{ matchedCount }}</span>
+        </div>
+      </div>
+      <div class="jqt-timeline-toolbar-right" *ngIf="showOrganizer">
+        <organizer-button
+          [config]="organizerConfig"
+          [state]="organizerState"
+          [hideMenuValues]="organizerHideMenuValues"
+          (viewChange)="onOrganizerViewChange($event)">
+        </organizer-button>
+      </div>
     </div>
-  </div>
-  <div class="jqt-timeline-toolbar-right" *ngIf="showOrganizer">
-    <timeline-organizer-button
-      *ngIf="showOrganizer"
-      [config]="organizerConfig"
-      [state]="organizerState"
-      [hideMenuValues]="organizerHideMenuValues"
-      (viewChange)="onOrganizerViewChange($event)">
-    </timeline-organizer-button>
-  </div>
-</div>
   <div class="jqt-timeline-main" [class.is-loading]="showSkeleton" [attr.aria-busy]="showSkeleton">
     <div class="jqt-timeline-skeleton" role="status" *ngIf="showSkeleton" [class.is-delayed]="loading || data == null">
       <span class="jqt-timeline-skeleton-text">{{ loadingLabel }}</span>

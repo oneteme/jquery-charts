@@ -1,7 +1,6 @@
 import { formatDuration } from '@oneteme/jquery-core';
 import { TimelineDate } from '../model/jquery-timeline.model';
-
-const pad = (value: number, size = 2) => String(value).padStart(size, '0');
+import { pad } from './timeline-utils';
 
 /** `HH:mm:ss.SSS` (heure locale). */
 export function formatTimelineTime(date: TimelineDate): string {

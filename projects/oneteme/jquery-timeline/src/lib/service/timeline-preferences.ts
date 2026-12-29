@@ -69,8 +69,4 @@ export class TimelinePreferencesManager {
       // stockage indisponible : rien à effacer
     }
   }
-
-  hasSaved(): boolean {
-    return this.load() !== null;
-  }
 }

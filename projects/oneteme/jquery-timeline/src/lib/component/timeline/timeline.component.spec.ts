@@ -719,6 +719,22 @@ describe('TimelineComponent', () => {
       expect(groupIds().length).toBe(301);
     });
 
+    it('n\'actualise pas les items en cours pendant qu\'un recalcul est différé', async () => {
+      const config: TimelineProvider<Task> = { ...ranged(), inProgress: { enabled: true, refreshMs: 10 } };
+      create(config, Array.from({ length: 301 }, (_, i) => task(i + 1, 'build', 'ci', null)));
+      await until(() => component.showSkeleton === false);
+      spyOn(window, 'requestAnimationFrame').and.returnValue(1);
+      component.busy = true;
+      const refresh = spyOn(internals(), 'syncData');
+
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(refresh).not.toHaveBeenCalled();
+
+      component.busy = false;
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(refresh).toHaveBeenCalled();
+    });
+
     it('abandonne le calcul différé à la destruction', async () => {
       create(ranged(), Array.from({ length: 400 }, (_, i) => task(i + 1)));
       let ready = false;

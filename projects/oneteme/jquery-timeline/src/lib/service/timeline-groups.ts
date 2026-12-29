@@ -1,10 +1,9 @@
 import { TimelineDate, TimelineGroupByDef, TimelineGroupDef, TimelineGroupSortEntry, TimelineId, TimelineItemProvider } from '../model/jquery-timeline.model';
 import type { DataGroup, DataItem } from 'vis-timeline';
+import { compareNatural } from './timeline-utils';
 
 /** Identifiant de la lane des items sans groupe, quand un regroupement dynamique est actif. */
 export const UNGROUPED_ID = '?';
-
-const compareNatural = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true });
 
 /**
  * Provider dont le groupe est celui du regroupement dynamique. Un item sans groupe est placé dans la lane

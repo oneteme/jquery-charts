@@ -9,10 +9,9 @@ describe('TimelinePreferencesManager', () => {
     expect(manager.load()).toBeNull();
     const view = { filters: { type: ['build'] }, hiddenFilters: ['status'], fields: ['thread'], groupBy: 'kind' };
     manager.save(view);
-    expect(manager.hasSaved()).toBeTrue();
     expect(manager.load()).toEqual(view);
     manager.clear();
-    expect(manager.hasSaved()).toBeFalse();
+    expect(manager.load()).toBeNull();
   });
 
   it('ignore une valeur corrompue ou invalide', () => {

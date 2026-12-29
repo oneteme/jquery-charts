@@ -5,41 +5,34 @@ import {
 import { NgFor, NgIf } from '@angular/common';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { MatIconModule } from '@angular/material/icon';
-import { FullscreenManager, mergeDeep } from '@oneteme/jquery-core';
-import { OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelComponent } from '@oneteme/jquery-organizer';
+import { FullscreenManager } from '@oneteme/jquery-core';
+import {
+  OrganizerButtonComponent, OrganizerButtonEvent, OrganizerConfig, OrganizerState, SlicePanelComponent,
+} from '@oneteme/jquery-organizer';
 import { DataSet } from 'vis-data';
 import { DataGroup, DataItem, Timeline, TimelineOptions } from 'vis-timeline';
-import {
-  TimelineFieldDef, TimelineFilterDef, TimelineGroupByDef, TimelineGroupDef, TimelineId, TimelineItemEvent, TimelineProvider,
-  TimelineRangeEvent,
-} from '../../model/jquery-timeline.model';
-import { mapTimelineItems } from '../../service/timeline-mapper';
-import { applyGroupBy, buildGroupsFromItems, buildTimelineGroups, unstackItems, withGroupTitles } from '../../service/timeline-groups';
-import {
-  DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive,
-} from '../../service/timeline-windowing';
-import { filterGroupsByItems, filterItemsByQuery, normalizeSearchQuery } from '../../service/timeline-search';
-import {
-  buildFilterPredicate, buildFilterSlices, filterItemsByRows, presetToSelection, resolveFilterDefs, sameSelection,
-  sanitizeSelection, selectionToPreset, TimelineFilterSelection, TimelineFilterSlices,
-} from '../../service/timeline-filters';
-import { TimelineOrganizerButtonComponent } from '../organizer-button/organizer-button.component';
+import { TimelineId, TimelineItemEvent, TimelineProvider, TimelineRangeEvent } from '../../model/jquery-timeline.model';
 import { JQTL_I18N, JqtlI18n, resolveTimelineI18n } from '../../jqtl-i18n.token';
+import { DataSetSync } from '../../service/timeline-dataset';
 import { buildTimelineCsv, downloadCsv } from '../../service/timeline-export';
+import {
+  buildFilterSlices, presetToSelection, selectionToPreset, TimelineFilterSelection, TimelineFilterSlices,
+} from '../../service/timeline-filters';
+import {
+  buildTimelineLanes, buildTimelineModel, emptyTimelineModel, TimelineModel, TimelineModelInput,
+} from '../../service/timeline-model';
+import { buildOrganizerConfig, buildOrganizerState } from '../../service/timeline-organizer';
 import { TimelinePreferencesManager } from '../../service/timeline-preferences';
+import { normalizeSearchQuery } from '../../service/timeline-search';
+import { TimelineVerticalScroll } from '../../service/timeline-vertical-scroll';
+import { TimelineViewState } from '../../service/timeline-view-state';
+import { buildTimelineOptions, collectOptionPaths, createTimeline } from '../../service/timeline-vis';
+import { DEFAULT_WINDOWING_PADDING, filterItemsByRange, isWindowingActive } from '../../service/timeline-windowing';
 
-// `overflowMethod: 'cap'` : la timeline clippe son contenu (angles arrondis), le tooltip reste donc à l'intérieur
-const DEFAULT_OPTIONS: TimelineOptions = {
-  tooltip: { followMouse: true, overflowMethod: 'cap' },
-  // Avec l'orientation « bottom » (défaut vis), chaque croissance du contenu décale le scroll vers le bas.
-  orientation: { item: 'top' },
-};
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
 const STATUS_MESSAGE_MS = 4000;
 /** Délai minimal entre deux rechargements du windowing pendant un déplacement de la plage. */
 const WINDOWING_REFRESH_MS = 150;
-/** Durée des animations de défilement vertical (retour en haut ou en bas). */
-const SCROLL_DURATION_MS = 400;
 /** Au-delà, le calcul est différé d'une image : le squelette est affiché avant que le navigateur ne soit bloqué. */
 const HEAVY_ROWS = 300;
 /** Lignes du squelette de chargement : position et largeur de chaque barre, en %. Répétées pour remplir les grandes hauteurs. */
@@ -48,47 +41,10 @@ const SKELETON_BARS = [
   { left: 52, width: 28 }, { left: 38, width: 40 }, { left: 66, width: 18 }, { left: 24, width: 34 },
 ];
 
-/**
- * Défilement vertical interne de vis-timeline, absent des typings. L'offset est négatif ou nul : 0 = tout en haut.
- */
-interface VisVerticalScroll {
-  readonly props: { scrollTopMin: number };
-  _getScrollTop(): number;
-  _setScrollTop(scrollTop: number): number;
-  _redraw(): void;
-}
-
-/** Chemins (`cluster.maxItems`) de toutes les options, pour détecter celles qu'une nouvelle config retire. */
-function collectOptionPaths(value: unknown, prefix = '', paths = new Set<string>()): Set<string> {
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    paths.add(path);
-    if (child !== null && typeof child === 'object' && Object.getPrototypeOf(child) === Object.prototype) {
-      collectOptionPaths(child, path, paths);
-    }
-  }
-  return paths;
-}
-
-/** Égalité superficielle de deux entrées de DataSet (dates comparées par valeur). */
-function sameEntry(a: object, b: object): boolean {
-  if (a === b) return true;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every(key => {
-    const x = left[key];
-    const y = right[key];
-    if (x === y) return true;
-    if (x instanceof Date && y instanceof Date) return x.getTime() === y.getTime();
-    return Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every((v, i) => v === y[i]);
-  });
-}
-
 @Component({
   selector: 'jquery-timeline',
   standalone: true,
-  imports: [NgFor, NgIf, MatIconModule, TimelineOrganizerButtonComponent, SlicePanelComponent],
+  imports: [NgFor, NgIf, MatIconModule, OrganizerButtonComponent, SlicePanelComponent],
   templateUrl: './timeline.component.html',
   styleUrls: ['./timeline.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -145,38 +101,25 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private drawn = false;
   private pendingFrame?: number;
   private pendingTask?: ReturnType<typeof setTimeout>;
-  private scrollFrame?: number;
-  /** Vrai dès que l'utilisateur a déplacé la timeline verticalement (réinitialisé au montage). */
-  private verticalMoved = false;
   private readonly items = new DataSet<DataItem>();
   private readonly groups = new DataSet<DataGroup>();
-  private rows = new Map<TimelineId, T>();
-  private types = new Map<TimelineId, string>();
-  private filterDefs: TimelineFilterDef<T>[] = [];
-  private filterSignature: string | undefined;
-  private hiddenFilters = new Set<string>();
-  private filterSelection: TimelineFilterSelection = {};
-  private filterPredicate: ((row: T) => boolean) | null = null;
-  /** `true` quand la sélection a été imposée (config, préférences) et doit être transmise au panneau. */
-  private presetPending = false;
-  private lastInitialFilters: string | undefined;
-  private fieldDefs: TimelineFieldDef<T>[] = [];
-  private fieldSignature: string | undefined;
-  /** Champ affiché dans la barre et le tooltip : toujours un seul, `null` si la config n'en définit aucun. */
-  private selectedField: string | null = null;
-  private groupByKey: string | null = null;
-  private lastDefaultGroupBy: string | undefined;
-  private stacked = true;
-  private lastDefaultStacked: boolean | undefined;
-  /** Lanes du regroupement non empilé ; `null` quand les lanes sont déduites des valeurs de groupe. */
-  private unstackedGroups: TimelineGroupDef[] | null = null;
+  private readonly itemSync = new DataSetSync<DataItem>(this.items);
+  private readonly groupSync = new DataSetSync<DataGroup>(this.groups);
+  /** Filtres, champ, regroupement et « Empiler » choisis. */
+  private readonly view = new TimelineViewState<T>();
+  private model: TimelineModel<T> = emptyTimelineModel<T>();
+  private readonly scroll = new TimelineVerticalScroll(
+    () => this.timeline,
+    (showTop, showBottom) => this.zone.run(() => {
+      this.showScrollTop = showTop;
+      this.showScrollBottom = showBottom;
+      this.cdr.markForCheck();
+    }),
+  );
   private preferences: TimelinePreferencesManager | null = null;
   private preferencesId?: string;
   private hasSavedPreferences = false;
   private statusTimer?: ReturnType<typeof setTimeout>;
-  private allItems: DataItem[] = [];
-  /** Items après filtres et recherche : base du windowing. */
-  private searchedItems: DataItem[] = [];
   private appliedQuery = '';
   private lastInitialQuery: string | undefined;
   private searchTimer?: ReturnType<typeof setTimeout>;
@@ -189,11 +132,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private rangeTimer?: ReturnType<typeof setTimeout>;
   private progressTimer?: ReturnType<typeof setInterval>;
   private progressMs?: number;
-  private hasInProgress = false;
   private optionPaths = new Set<string>();
   private duplicateSignature = '';
-  /** Dernières entrées confiées à chaque DataSet : seules celles qui changent sont renvoyées à vis-data. */
-  private readonly pushed = new WeakMap<DataSet<any, any>, Map<TimelineId, object>>();
 
   /** Textes de l'interface : défauts français surchargés par `JQTL_I18N`. */
   readonly i18n: JqtlI18n = resolveTimelineI18n(inject(JQTL_I18N, { optional: true }));
@@ -213,7 +153,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   get showOrganizer(): boolean { return this.config?.organizer?.enabled === true || this.showExport || this.showPreferences; }
   get showToolbar(): boolean { return this.showSearchBar || this.showOrganizer || this.showFilterExpandBtn; }
   /** Panneau demandé : au moins un filtre coché dans l'Organizer (sélection initiale, préférences ou choix manuel). */
-  get filtersOpen(): boolean { return this.filterDefs.some(def => !this.hiddenFilters.has(def.key)); }
+  get filtersOpen(): boolean { return this.view.shownFilterKeys.length > 0; }
   get filtersVisible(): boolean { return this.showFilters && this.filtersOpen && !this.filtersCollapsed; }
   get showFilterExpandBtn(): boolean { return this.showFilters && this.filtersOpen && this.filtersCollapsed; }
   get organizerHideMenuValues(): boolean { return this.config?.organizer?.hideMenuValues === true; }
@@ -223,7 +163,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   /** Attente des données, calcul différé, ou premier dessin d'items par vis-timeline. */
   get showSkeleton(): boolean {
     if (this.loading || this.data == null || this.busy) return true;
-    return !this.drawn && this.searchedItems.length > 0;
+    return !this.drawn && this.model.shownItems.length > 0;
   }
 
   get loadingLabel(): string { return this.config?.labels?.loading ?? this.i18n.loadingState; }
@@ -233,8 +173,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   /** Message d'état vide ; `null` tant que les données ne sont pas fournies ou si au moins un item est affiché. */
   get emptyMessage(): string | null {
     if (this.data == null || !this.config) return null;
-    if (this.allItems.length === 0) return this.config?.labels?.empty ?? this.i18n.emptyState;
-    if (this.searchedItems.length === 0) return this.config?.labels?.noResults ?? this.i18n.noResults;
+    if (this.model.items.length === 0) return this.config?.labels?.empty ?? this.i18n.emptyState;
+    if (this.model.shownItems.length === 0) return this.config?.labels?.noResults ?? this.i18n.noResults;
     return null;
   }
 
@@ -253,12 +193,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     }
     this.zone.runOutsideAngular(() => {
       if (changes['config']) {
-        this.applyInitialQuery();
-        this.applyInitialFilters();
-        this.applyInitialFields();
-        this.applyInitialGroupBy();
-        this.applyInitialStacked();
-        this.syncPreferences();
+        this.applyConfig();
         this.applyOptions();
         this.syncCustomTimes();
         this.syncProgressTimer();
@@ -272,14 +207,15 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     });
   }
 
+  private applyConfig(): void {
+    this.applyInitialQuery();
+    this.view.applyConfig(this.config, this.i18n.filterType);
+    this.syncPreferences();
+  }
+
   /** Applique la config puis crée la timeline, après une image pour les gros volumes. */
   private initialize(): void {
-    this.applyInitialQuery();
-    this.applyInitialFilters();
-    this.applyInitialFields();
-    this.applyInitialGroupBy();
-    this.applyInitialStacked();
-    this.syncPreferences();
+    this.applyConfig();
     this.filtersCollapsed = this.config.organizer?.filterPanel?.collapsed === true;
     this.rebuildFilterPanel();
     this.refreshOrganizer();
@@ -297,7 +233,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.syncGroups();
       this.refreshOrganizer();
       this.zone.runOutsideAngular(() => {
-        this.mountTimeline(this.buildOptions());
+        this.mountTimeline(buildTimelineOptions(this.config, this.isFullscreen));
         this.syncProgressTimer();
         this.observeResize();
       });
@@ -345,7 +281,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     clearInterval(this.progressTimer);
     if (this.resizeFrame !== undefined) cancelAnimationFrame(this.resizeFrame);
     this.resizeObserver?.disconnect();
-    this.stopScrollAnimation();
+    this.scroll.stop();
     this.timeline?.destroy();
     this.timeline = undefined;
     if (this.isFullscreen) this.attachOverlays(false);
@@ -389,18 +325,17 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Active ou désactive le regroupement de l'Organizer (`null` : retour aux groupes de la config). */
   setGroupBy(key: string | null): void {
-    const known = this.config?.organizer?.groupBy?.some(def => def.key === key) === true;
-    const next = known ? key : null;
-    if (next === this.groupByKey) return;
-    this.groupByKey = next;
+    const next = this.view.knownGroupBy(this.config, key);
+    if (next === this.view.groupByKey) return;
+    this.view.groupByKey = next;
     this.refreshWithFeedback();
     this.groupByChange.emit(next);
   }
 
   /** Empile les items d'un même groupe sur une lane, ou donne à chaque item sa lane (sans effet sans regroupement actif). */
   setStacked(stacked: boolean): void {
-    if (stacked === this.stacked) return;
-    this.stacked = stacked;
+    if (stacked === this.view.stacked) return;
+    this.view.stacked = stacked;
     this.refreshWithFeedback();
     this.stackedChange.emit(stacked);
   }
@@ -430,7 +365,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   onOrganizerViewChange(event: OrganizerButtonEvent): void {
     if (event.type === 'fieldToggled') {
-      this.selectField(event.state.visibleFields ?? []);
+      if (this.view.selectField(event.state.visibleFields ?? [])) this.refreshAndRender();
+      else this.refreshOrganizer();
     } else if (event.type === 'groupBySelected') {
       const key = event.state.selectedGroupBy ?? null;
       // Cliquer sur le groupe actif émet une clé vide : sans retrait autorisé, on resynchronise l'organizer.
@@ -438,22 +374,19 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
         this.refreshOrganizer();
         return;
       }
-      this.setGroupBy(key === this.groupByKey ? null : key);
+      this.setGroupBy(key === this.view.groupByKey ? null : key);
     } else if (event.type === 'stackToggled') {
       this.setStacked(event.state.stacked !== false);
     } else if (event.type === 'sliceSelected') {
-      const shown = new Set(event.state.selectedSlices ?? []);
-      this.setHiddenFilters(new Set(this.filterDefs.filter(f => !shown.has(f.key)).map(f => f.key)));
+      this.showOnlyFilters(new Set(event.state.selectedSlices ?? []));
     }
   }
 
   /** Reçoit la sélection normalisée du panneau (valeurs inexistantes retirées) à chaque changement. */
   onFilterSelectionChange(active: string[][]): void {
-    const selection = presetToSelection(this.filterSlices.keys, active);
-    if (sameSelection(selection, this.filterSelection)) return;
-    this.filterSelection = selection;
+    if (!this.view.setSelection(presetToSelection(this.filterSlices.keys, active))) return;
     this.refreshWithFeedback();
-    this.filtersChange.emit(this.cloneSelection());
+    this.filtersChange.emit(this.view.cloneSelection());
   }
 
   onFilterPanelCollapse(collapsed: boolean): void {
@@ -466,19 +399,11 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.slicePanelRef?.togglePanel();
   }
 
-  /** Affiche ou retire des filtres du panneau ; la sélection d'un filtre retiré est abandonnée. */
-  private setHiddenFilters(hidden: Set<string>): void {
-    this.hiddenFilters = hidden;
-    const selection = sanitizeSelection(this.filterSelection, this.filterDefs, hidden);
-    const changed = !sameSelection(selection, this.filterSelection);
-    this.filterSelection = selection;
+  private showOnlyFilters(shown: ReadonlySet<string>): void {
+    const selectionChanged = this.view.showOnlyFilters(shown);
     this.rebuildFilterPanel(false);
     this.refreshWithFeedback();
-    if (changed) this.filtersChange.emit(this.cloneSelection());
-  }
-
-  private cloneSelection(): TimelineFilterSelection {
-    return Object.fromEntries(Object.entries(this.filterSelection).map(([key, values]) => [key, [...values]]));
+    if (selectionChanged) this.filtersChange.emit(this.view.cloneSelection());
   }
 
   /**
@@ -487,10 +412,10 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
    */
   private rebuildFilterPanel(refreshData = true): void {
     if (refreshData) this.filterPanelData = [...(this.data ?? [])];
-    this.filterSlices = buildFilterSlices(this.filterDefs, this.hiddenFilters, this.filterPanelData);
-    if (this.presetPending) {
-      this.presetKeys = selectionToPreset(this.filterSlices.keys, this.filterSelection);
-      this.presetPending = false;
+    this.filterSlices = buildFilterSlices(this.view.filterDefs, this.view.hiddenFilters, this.filterPanelData);
+    if (this.view.presetPending) {
+      this.presetKeys = selectionToPreset(this.filterSlices.keys, this.view.filterSelection);
+      this.view.presetPending = false;
     }
     this.cdr.markForCheck();
   }
@@ -514,7 +439,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   private syncAll(): void {
     this.computeItems();
-    this.detachRegroupedItems();
+    this.itemSync.detachRegrouped(this.model.shownItems);
     this.syncGroups();
     if (this.timeline && this.hasGroups !== this.groupsBound) {
       this.timeline.setGroups(this.hasGroups ? this.groups : (null as unknown as DataSet<DataGroup>));
@@ -526,35 +451,18 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   private refreshOrganizer(): void {
     if (!this.showOrganizer) return;
-    const organizer = this.config.organizer;
-    const menus = organizer?.enabled === true;
-    const fullscreen = menus && organizer.fullscreen !== false && FullscreenManager.isSupported(this.el.nativeElement);
-    const hasFilters = menus && this.filterDefs.length > 0;
-    this.organizerConfig = {
-      fields: menus && this.fieldDefs.length ? this.fieldDefs.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
-      groups: menus && organizer.groupBy?.length ? organizer.groupBy.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
-      slices: hasFilters ? this.filterDefs.map(({ key, label, icon }) => ({ id: key, label, icon })) : undefined,
-      showStack: menus && organizer.showStack === true,
-      buttonLabel: organizer?.buttonLabel,
-      buttonIcon: organizer?.buttonIcon,
-      showButtonIcon: organizer?.showButtonIcon,
-      showActions: fullscreen,
-      actions: { showCopy: false, showFullscreen: true },
-      onToggleFullscreen: fullscreen ? () => this.toggleFullscreen() : undefined,
+    this.organizerConfig = buildOrganizerConfig(this.config, this.view, {
       isFullscreen: this.isFullscreen,
+      fullscreenSupported: FullscreenManager.isSupported(this.el.nativeElement),
       showExport: this.showExport,
-      onExport: () => this.exportCsv(),
       showPreferences: this.showPreferences,
       hasSavedPreferences: this.hasSavedPreferences,
+      onToggleFullscreen: () => this.toggleFullscreen(),
+      onExport: () => this.exportCsv(),
       onPreferencesSave: () => this.savePreferences(),
       onPreferencesClear: () => this.clearPreferences(),
-    };
-    this.organizerState = {
-      visibleFields: this.selectedField ? [this.selectedField] : [],
-      selectedGroupBy: this.groupByKey ?? undefined,
-      stacked: this.stacked,
-      selectedSlices: this.filterDefs.filter(f => !this.hiddenFilters.has(f.key)).map(f => f.key),
-    };
+    });
+    this.organizerState = buildOrganizerState(this.view);
   }
 
   /** Exporte en CSV les items affichés (après filtres et recherche, y compris hors de la plage visible). */
@@ -564,9 +472,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     const groupLabels = new Map<TimelineId, string>();
     for (const group of this.groups.get()) groupLabels.set(group.id, String(group.content ?? group.id));
     const csv = buildTimelineCsv({
-      items: this.searchedItems,
-      rows: this.rows,
-      types: this.types,
+      items: this.model.shownItems,
+      rows: this.model.rows,
+      types: this.model.types,
       groupLabels,
       columns: config.columns,
       headers: {
@@ -580,13 +488,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   /** Mémorise les filtres, les champs, le regroupement et l'option « Empiler ». */
   savePreferences(): void {
     if (!this.preferences) return;
-    this.preferences.save({
-      filters: this.cloneSelection(),
-      hiddenFilters: [...this.hiddenFilters],
-      fields: this.selectedField ? [this.selectedField] : [],
-      groupBy: this.groupByKey,
-      stacked: this.config.organizer?.showStack ? this.stacked : undefined,
-    });
+    this.preferences.save(this.view.snapshot(this.config));
     this.hasSavedPreferences = true;
     this.refreshOrganizer();
     this.showStatus(this.i18n.preferencesSaved);
@@ -597,16 +499,13 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (!this.preferences) return;
     this.preferences.clear();
     this.hasSavedPreferences = false;
-    this.applyInitialFilters(true);
-    this.applyInitialFields(true);
-    this.applyInitialGroupBy(true);
-    const wasStacked = this.stacked;
-    this.applyInitialStacked(true);
+    const wasStacked = this.view.stacked;
+    this.view.applyConfig(this.config, this.i18n.filterType, true);
     this.rebuildFilterPanel(false);
     this.refreshAndRender();
-    this.filtersChange.emit(this.cloneSelection());
-    this.groupByChange.emit(this.groupByKey);
-    if (this.stacked !== wasStacked) this.stackedChange.emit(this.stacked);
+    this.filtersChange.emit(this.view.cloneSelection());
+    this.groupByChange.emit(this.view.groupByKey);
+    if (this.view.stacked !== wasStacked) this.stackedChange.emit(this.view.stacked);
     this.showStatus(this.i18n.preferencesCleared);
   }
 
@@ -633,80 +532,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.preferences = new TimelinePreferencesManager(id);
     const saved = this.preferences.load();
     this.hasSavedPreferences = saved !== null;
-    if (!saved) return;
-    const knownFilters = new Set(this.filterDefs.map(f => f.key));
-    this.hiddenFilters = new Set(saved.hiddenFilters.filter(key => knownFilters.has(key)));
-    this.filterSelection = sanitizeSelection(saved.filters, this.filterDefs, this.hiddenFilters);
-    this.presetPending = true;
-    if (saved.fields) {
-      const knownFields = new Set(this.fieldDefs.map(f => f.key));
-      this.selectedField = saved.fields.find(key => knownFields.has(key)) ?? this.selectedField;
-    }
-    this.groupByKey = this.config.organizer?.groupBy?.some(def => def.key === saved.groupBy) ? saved.groupBy : null;
-    if (this.config.organizer?.showStack && saved.stacked !== undefined) this.stacked = saved.stacked;
-  }
-
-  /**
-   * Filtres affichés et sélection : valeurs de la config au premier affichage, puis à chaque fois qu'elles changent.
-   * Un filtre n'est affiché au chargement que s'il a une sélection initiale et n'est pas `hidden`.
-   */
-  private applyInitialFilters(force = false): void {
-    const defs = resolveFilterDefs(this.config, this.i18n.filterType);
-    this.filterDefs = defs;
-    const filterSignature = defs.map(d => `${d.key}:${d.hidden ? 1 : 0}`).join('\u0000');
-    const initial = this.config?.organizer?.initialFilters;
-    const initialSignature = JSON.stringify(initial ?? null);
-    const defsChanged = force || filterSignature !== this.filterSignature;
-    const initialChanged = force || initialSignature !== this.lastInitialFilters;
-    if (!defsChanged && !initialChanged) return;
-    this.filterSignature = filterSignature;
-    this.lastInitialFilters = initialSignature;
-    const configHidden = new Set(defs.filter(d => d.hidden).map(d => d.key));
-    this.filterSelection = sanitizeSelection(initialChanged ? initial : this.filterSelection, defs, configHidden);
-    this.hiddenFilters = new Set(defs.filter(d => !this.filterSelection[d.key]).map(d => d.key));
-    this.presetPending = true;
-  }
-
-  /** Champ affiché : valeur de la config au premier affichage, puis à chaque fois qu'elle change. */
-  private applyInitialFields(force = false): void {
-    const defs = this.config?.organizer?.fields ?? [];
-    this.fieldDefs = defs;
-    const signature = defs.map(f => `${f.key}:${f.visible === false ? 0 : 1}`).join('\u0000');
-    if (!force && signature === this.fieldSignature) return;
-    this.fieldSignature = signature;
-    this.selectedField = (defs.find(f => f.visible !== false) ?? defs[0])?.key ?? null;
-  }
-
-  /**
-   * Sélection unique : le champ nouvellement coché remplace le précédent.
-   * Décocher le champ actif n'a pas d'effet, puisqu'un champ reste toujours sélectionné.
-   */
-  private selectField(requested: string[]): void {
-    const previous = this.selectedField;
-    const next = requested.find(key => key !== previous && this.fieldDefs.some(f => f.key === key));
-    if (next === undefined) {
-      this.refreshOrganizer();
-      return;
-    }
-    this.selectedField = next;
-    this.refreshAndRender();
-  }
-
-
-  /** `defaultGroupBy` est appliqué au premier affichage, puis à chaque fois qu'il change. */
-  private applyInitialGroupBy(force = false): void {
-    const initial = this.config?.organizer?.defaultGroupBy;
-    if (!force && initial === this.lastDefaultGroupBy) return;
-    this.lastDefaultGroupBy = initial;
-    this.groupByKey = this.config?.organizer?.groupBy?.some(def => def.key === initial) ? initial! : null;
-  }
-
-  /** `defaultStacked` est appliqué au premier affichage, puis à chaque fois qu'il change. */
-  private applyInitialStacked(force = false): void {
-    const initial = this.config?.organizer?.defaultStacked;
-    if (!force && initial === this.lastDefaultStacked) return;
-    this.lastDefaultStacked = initial;
-    this.stacked = initial !== false;
+    if (saved) this.view.restore(this.config, saved);
   }
 
   /** `initialQuery` est appliquée au premier affichage, puis à chaque fois qu'elle change. */
@@ -727,16 +553,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     if (changed) this.searchChange.emit(query);
   }
 
-  private buildOptions(): TimelineOptions {
-    const options = mergeDeep({}, DEFAULT_OPTIONS, this.config?.options ?? {}) as TimelineOptions;
-    if (this.isFullscreen) options.height = '100%';
-    else if (this.config?.height) options.height = this.config.height;
-    return options;
-  }
-
   /** vis-timeline fusionne les options : une option retirée de la config n'est réinitialisée qu'en recréant l'instance. */
   private applyOptions(): void {
-    const options = this.buildOptions();
+    const options = buildTimelineOptions(this.config, this.isFullscreen);
     const paths = collectOptionPaths(options);
     const removed = [...this.optionPaths].some(path => !paths.has(path));
     this.optionPaths = paths;
@@ -753,42 +572,27 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
 
   /** Crée l'instance vis-timeline (en reprenant `range` si l'appelant n'impose ni `start` ni `end`). */
   private mountTimeline(options: TimelineOptions, range?: { start: Date; end: Date }): void {
-    this.stopScrollAnimation();
+    this.scroll.reset();
     this.showScrollTop = false;
     this.showScrollBottom = false;
-    this.verticalMoved = false;
     this.optionPaths = collectOptionPaths(options);
     if (range && options.start === undefined && options.end === undefined) {
       options.start = range.start;
       options.end = range.end;
     }
     this.drawn = false;
-    // vis ne révèle la timeline qu'au dessin qui suit `rangechanged` (émis 200 ms après le cadrage) : sans ce
-    // redessin, il faut attendre le prochain rafraîchissement de la barre « maintenant », jusqu'à 1 s.
-    const reveal = (): void => timeline.redraw();
-    const { onInitialDrawComplete } = options;
-    const timeline: Timeline = new Timeline(this.host.nativeElement, this.items, {
-      ...options,
-      onInitialDrawComplete: () => {
-        if (this.timeline !== timeline) return;
-        timeline.off('rangechanged', reveal);
-        this.zone.run(() => {
-          this.drawn = true;
-          this.cdr.markForCheck();
-        });
-        onInitialDrawComplete?.();
-      },
+    const timeline = createTimeline(this.host.nativeElement, this.items, options, {
+      isCurrent: instance => this.timeline === instance,
+      onFirstDraw: () => this.zone.run(() => {
+        this.drawn = true;
+        this.cdr.markForCheck();
+      }),
     });
-    timeline.on('rangechanged', reveal);
     this.timeline = timeline;
     if (this.hasGroups) timeline.setGroups(this.groups);
     this.groupsBound = this.hasGroups;
     this.syncCustomTimes();
     this.bindEvents(timeline);
-  }
-
-  private get activeGroupBy(): TimelineGroupByDef<T> | undefined {
-    return this.groupByKey === null ? undefined : this.config.organizer?.groupBy?.find(def => def.key === this.groupByKey);
   }
 
   /** Met à jour le DataSet par différence pour que vis-timeline conserve la plage visible. */
@@ -797,45 +601,15 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.renderItems();
   }
 
-  /** Recalcule les items (sans les pousser dans le DataSet) à partir de la config, des données et des filtres. */
-  private computeItems(): void {
-    const groupBy = this.activeGroupBy;
-    const provider = groupBy ? applyGroupBy(this.config.item, groupBy) : this.config.item;
-    const mapped = mapTimelineItems(provider, this.data, {
-      inProgress: this.config.inProgress,
-      legendType: this.config.legend?.type,
-      fields: this.fieldDefs.filter(f => f.key === this.selectedField),
-    });
-    this.warnDuplicateIds(mapped.duplicateIds);
-    this.rows = mapped.rows;
-    this.types = mapped.types;
-    const unstacked = groupBy && !this.stacked
-      ? unstackItems(mapped.items, mapped.rows, groupBy, groupBy.fallbackLabel ?? this.i18n.groupUnknown)
-      : null;
-    this.unstackedGroups = unstacked?.groups ?? null;
-    this.allItems = unstacked?.items ?? mapped.items;
-    this.hasInProgress = mapped.hasInProgress;
-    this.filterPredicate = buildFilterPredicate(this.filterDefs, this.hiddenFilters, this.filterSelection);
-    const filtered = filterItemsByRows(this.allItems, this.rows, this.filterPredicate);
-    this.searchedItems = this.appliedQuery
-      ? filterItemsByQuery(filtered, this.rows, this.appliedQuery, this.config.search?.searchFields)
-      : filtered;
-    this.matchedCount = this.searchedItems.length;
+  private get modelInput(): TimelineModelInput<T> {
+    return { config: this.config, data: this.data, view: this.view, query: this.appliedQuery, unknownGroupLabel: this.i18n.groupUnknown };
   }
 
-  /**
-   * vis-timeline ne déplace pas un item vers un autre groupe, et un item mis à jour avant la création de son groupe
-   * n'est plus dessiné : les items dont le groupe change sont retirés, puis rajoutés une fois les groupes à jour.
-   */
-  private detachRegroupedItems(): void {
-    const known = this.pushed.get(this.items);
-    if (!known?.size) return;
-    const nextGroups = new Map(this.searchedItems.map(item => [item.id as TimelineId, item.group]));
-    const regrouped = [...known].filter(([id, previous]) => nextGroups.has(id) && (previous as DataItem).group !== nextGroups.get(id));
-    if (!regrouped.length) return;
-    const ids = regrouped.map(([id]) => id);
-    this.items.remove(ids);
-    ids.forEach(id => known.delete(id));
+  /** Recalcule les items (sans les pousser dans le DataSet) à partir de la config, des données et des filtres. */
+  private computeItems(): void {
+    this.model = buildTimelineModel(this.modelInput);
+    this.warnDuplicateIds(this.model.duplicateIds);
+    this.matchedCount = this.model.shownItems.length;
   }
 
   private warnDuplicateIds(ids: TimelineId[]): void {
@@ -849,7 +623,7 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   }
 
   private get windowingActive(): boolean {
-    return this.fitted && !!this.timeline && isWindowingActive(this.config.windowing, this.searchedItems.length);
+    return this.fitted && !!this.timeline && isWindowingActive(this.config.windowing, this.model.shownItems.length);
   }
 
   /**
@@ -859,31 +633,24 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
    */
   private renderItems(): void {
     const timeline = this.timeline;
+    const items = this.model.shownItems;
     if (!timeline || !this.windowingActive) {
-      this.syncDataSet(this.items, this.searchedItems);
+      this.itemSync.sync(items);
       return;
     }
-    const visible = filterItemsByRange(this.searchedItems, timeline.getWindow(), this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING);
+    const visible = filterItemsByRange(items, timeline.getWindow(), this.config.windowing?.padding ?? DEFAULT_WINDOWING_PADDING);
     const selection = new Set<TimelineId>(timeline.getSelection());
     if (selection.size) {
       for (const item of visible) selection.delete(item.id as TimelineId);
-      if (selection.size) visible.push(...this.searchedItems.filter(item => selection.has(item.id as TimelineId)));
+      if (selection.size) visible.push(...items.filter(item => selection.has(item.id as TimelineId)));
     }
-    this.syncDataSet(this.items, visible);
+    this.itemSync.sync(visible);
   }
 
   private syncGroups(): void {
-    const groupBy = this.activeGroupBy;
-    const fallbackLabel = groupBy?.fallbackLabel ?? this.i18n.groupUnknown;
-    const defs = groupBy
-      ? this.unstackedGroups ?? buildGroupsFromItems(this.allItems, this.rows, groupBy, fallbackLabel)
-      : this.config.groups;
-    // `order` explicite : sinon une lane masquée puis réaffichée est placée en bas par vis-timeline.
-    const groups = withGroupTitles(buildTimelineGroups(defs)).map((group, order) => ({ order, ...group }));
-    this.hasGroups = groups.length > 0;
-    const hideBySearch = this.appliedQuery !== '' && this.config.search?.hideEmptyGroups !== false;
-    const hideByFilters = this.filterPredicate !== null && this.config.organizer?.hideEmptyGroups !== false;
-    this.syncDataSet(this.groups, hideBySearch || hideByFilters ? filterGroupsByItems(groups, this.searchedItems) : groups);
+    const { hasGroups, groups } = buildTimelineLanes(this.model, this.modelInput);
+    this.hasGroups = hasGroups;
+    this.groupSync.sync(groups);
   }
 
   private syncCustomTimes(): void {
@@ -901,29 +668,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.customTimeIds = next.map(c => c.id);
   }
 
-  private syncDataSet<D extends { id?: TimelineId }>(set: DataSet<any, any>, next: D[]): void {
-    let known = this.pushed.get(set);
-    if (!known) {
-      known = new Map();
-      this.pushed.set(set, known);
-    }
-    const nextIds = new Set(next.map(d => d.id as TimelineId));
-    const stale = [...known.keys()].filter(id => !nextIds.has(id));
-    if (stale.length) {
-      set.remove(stale);
-      stale.forEach(id => known!.delete(id));
-    }
-    const changed = next.filter(d => {
-      const previous = known!.get(d.id as TimelineId);
-      known!.set(d.id as TimelineId, d);
-      return previous === undefined || !sameEntry(previous, d);
-    });
-    if (changed.length) set.update(changed);
-  }
-
   /** vis-timeline ne cadre la vue qu'à la création : on cadre à la première arrivée de données. */
   private fitIfNeeded(): void {
-    if (this.fitted || !this.timeline || this.searchedItems.length === 0) return;
+    if (this.fitted || !this.timeline || this.model.shownItems.length === 0) return;
     const { start, end } = this.config.options ?? {};
     if (start === undefined && end === undefined) {
       this.fitAll();
@@ -946,7 +693,9 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
   private bindEvents(timeline: Timeline): void {
     // les clics sur un cluster ou sur le fond n'ont pas de ligne source : ils ne sont pas émis
     const itemEvent = (props: any): TimelineItemEvent<T> | null =>
-      props?.item == null || !this.rows.has(props.item) ? null : { id: props.item, row: this.rows.get(props.item), event: props.event };
+      props?.item == null || !this.model.rows.has(props.item)
+        ? null
+        : { id: props.item, row: this.model.rows.get(props.item), event: props.event };
 
     timeline.on('click', props => {
       const event = itemEvent(props);
@@ -963,81 +712,17 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
       this.renderItems();
       this.zone.run(() => this.rangeChange.emit({ start: props.start, end: props.end, byUser: props.byUser }));
     });
-    // `scroll` (molette) et `verticalDrag` (glisser) ne sont émis que par l'utilisateur : ils activent la bulle ; `changed` suit chaque redessin
-    timeline.on('scroll', () => this.onUserVerticalMove());
-    timeline.on('verticalDrag', () => this.onUserVerticalMove());
-    timeline.on('changed', () => this.updateScrollTopVisibility());
-  }
-
-  private onUserVerticalMove(): void {
-    this.stopScrollAnimation();
-    this.verticalMoved = true;
-    this.updateScrollTopVisibility();
-  }
-
-  /**
-   * Affiche les boutons de défilement une fois que l'utilisateur a déplacé la timeline verticalement : « retour en haut »
-   * tant qu'elle n'est pas tout en haut, « aller en bas » tant qu'elle n'est pas tout en bas. Le décalage automatique de vis
-   * lors de la croissance du contenu ne les active donc pas.
-   */
-  private updateScrollTopVisibility(): void {
-    const vertical = this.timeline ? this.verticalScroll : undefined;
-    const offset = vertical?.getScrollTop() ?? 0;
-    const visible = this.verticalMoved && offset < 0;
-    const bottomVisible = this.verticalMoved && offset > (vertical?.getScrollTopMin() ?? 0);
-    if (visible === this.showScrollTop && bottomVisible === this.showScrollBottom) return;
-    this.zone.run(() => {
-      this.showScrollTop = visible;
-      this.showScrollBottom = bottomVisible;
-      this.cdr.markForCheck();
-    });
+    this.scroll.bind(timeline);
   }
 
   /** Ramène la timeline tout en haut par une animation (ease-out). */
   scrollToTop(): void {
-    this.animateVerticalScroll(() => 0);
+    this.scroll.toTop();
   }
 
   /** Amène la timeline tout en bas par une animation (ease-out). */
   scrollToBottom(): void {
-    this.animateVerticalScroll(() => this.verticalScroll.getScrollTopMin());
-  }
-
-  /**
-   * Anime le défilement vertical vers `target`. La cible est relue à chaque frame : vis finalise la hauteur du contenu
-   * pendant les redessins, donc le bas de la timeline peut encore évoluer pendant l'animation.
-   */
-  private animateVerticalScroll(target: () => number): void {
-    if (!this.timeline) return;
-    this.stopScrollAnimation();
-    const vertical = this.verticalScroll;
-    const from = vertical.getScrollTop();
-    const startedAt = performance.now();
-    const step = (now: number): void => {
-      const progress = Math.min(Math.max((now - startedAt) / SCROLL_DURATION_MS, 0), 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const to = target();
-      vertical.setScrollTop(from + (to - from) * eased);
-      vertical.redraw();
-      this.scrollFrame = progress < 1 ? requestAnimationFrame(step) : undefined;
-    };
-    this.scrollFrame = requestAnimationFrame(step);
-  }
-
-  private stopScrollAnimation(): void {
-    if (this.scrollFrame === undefined) return;
-    cancelAnimationFrame(this.scrollFrame);
-    this.scrollFrame = undefined;
-  }
-
-  private get verticalScroll(): { getScrollTop(): number; getScrollTopMin(): number; setScrollTop(value: number): void; redraw(): void } {
-    const timeline = this.timeline as unknown as VisVerticalScroll;
-    return {
-      getScrollTop: () => timeline._getScrollTop(),
-      getScrollTopMin: () => timeline.props.scrollTopMin,
-      setScrollTop: value => timeline._setScrollTop(value),
-      redraw: () => timeline._redraw(),
-    };
+    this.scroll.toBottom();
   }
 
   /** Pendant un déplacement de la plage, recharge les items visibles au plus toutes les `WINDOWING_REFRESH_MS`. */
@@ -1060,7 +745,8 @@ export class TimelineComponent<T = any> implements AfterViewInit, OnChanges, OnD
     this.progressMs = interval;
     if (interval === undefined) return;
     this.progressTimer = setInterval(() => {
-      if (this.config && this.hasInProgress && !document.hidden) this.syncData();
+      // pendant un recalcul différé, les lanes ne sont pas encore à jour : le recalcul actualisera aussi les items en cours
+      if (this.config && !this.busy && this.model.hasInProgress && !document.hidden) this.syncData();
     }, interval);
   }
 
