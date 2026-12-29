@@ -177,6 +177,7 @@ onViewChange(event: OrganizerButtonEvent): void {
   private eventLabel(type: OrganizerButtonEvent['type']): string {
     const labels: Record<OrganizerButtonEvent['type'], string> = {
       fieldToggled: 'Champ modifié',
+      seriesToggled: 'Séries modifiées',
       xSelected: 'Axe X modifié',
       ySelected: 'Axe Y modifié',
       groupBySelected: 'Regroupement modifié',
