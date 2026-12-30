@@ -75,6 +75,14 @@ The **jquery-organizer** library provides:
 
 ## Installation
 
+### Angular compatibility
+
+| Library version | Angular | npm tag |
+| --- | --- | --- |
+| 0.1.x | 16 to 20 | `ng16` |
+
+All `@oneteme/jquery-*` libraries share the same version number. On Angular 16 to 20, add the `@ng16` tag to the `@oneteme` packages you install and pin `@angular/material` and `@angular/cdk` to your Angular major, for example `npm install @oneteme/jquery-table@ng16 @angular/material@18 @angular/cdk@18`.
+
 Install `@oneteme/jquery-core` and one renderer:
 
 ```bash
@@ -82,7 +90,7 @@ Install `@oneteme/jquery-core` and one renderer:
 npm install @oneteme/jquery-core @oneteme/jquery-apexcharts
 
 # Apache ECharts (open source, beta)
-npm install @oneteme/jquery-core @oneteme/jquery-echarts@beta
+npm install @oneteme/jquery-core @oneteme/jquery-echarts
 
 # Highcharts (commercial license required)
 npm install @oneteme/jquery-core @oneteme/jquery-highcharts highcharts
@@ -95,6 +103,7 @@ npm install @oneteme/jquery-core @oneteme/jquery-organizer
 
 # Timeline component (vis-timeline)
 npm install @oneteme/jquery-core @oneteme/jquery-organizer @oneteme/jquery-timeline vis-timeline vis-data
+```
 
 ---
 

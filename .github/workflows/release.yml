@@ -215,6 +215,8 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   pages:
+    # La démo en ligne suit main : une release depuis une branche de maintenance ne doit pas l'écraser.
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

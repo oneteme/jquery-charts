@@ -46,6 +46,8 @@ Pour `gauge`, `sankey`, `graph`, `calendar` et `boxplot`, les lignes ne sont pas
 npm install @oneteme/jquery-echarts
 ```
 
+On Angular 16 to 20 (0.1.x versions), use the `ng16` tag: `npm install @oneteme/jquery-echarts@ng16`.
+
 > **Note:** This package requires `echarts` as a peer dependency. It is installed automatically with npm v7+. If not, install it manually:
 > ```bash
 > npm install echarts
@@ -55,10 +57,11 @@ npm install @oneteme/jquery-echarts
 
 | Peer dependency         | Version        |
 |-------------------------|----------------|
-| `@angular/core`         | `>= 16.1.0`    |
-| `@angular/common`       | `>= 16.1.0`    |
+| `@angular/core`         | `>=16.1.0 <21` |
+| `@angular/common`       | `>=16.1.0 <21` |
 | `echarts`               | `^6.0.0`       |
-| `@oneteme/jquery-core`  | `^0.0.36`      |
+| `rxjs`                  | `^7.4.0`       |
+| `@oneteme/jquery-core`  | `^0.1.0`       |
 
 ## Usage
 

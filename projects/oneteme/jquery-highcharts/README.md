@@ -31,6 +31,8 @@ Installez la bibliothèque et ses dépendances :
 npm install @oneteme/jquery-core @oneteme/jquery-highcharts highcharts
 ```
 
+Avec Angular 16 à 20 (versions 0.1.x) : `npm install @oneteme/jquery-highcharts@ng16 highcharts@^11.4.3`.
+
 **Versions requises** :
 
 - **Highcharts** : Version **11.4.3** minimum.
