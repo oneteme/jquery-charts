@@ -38,6 +38,8 @@ Bibliothèque Angular qui encapsule Angular Material Table avec une API orienté
 npm install @oneteme/jquery-core @oneteme/jquery-table @angular/material @angular/cdk
 ```
 
+Avec Angular 16 à 20 (versions 0.1.x), en remplaçant `18` par votre majeure Angular : `npm install @oneteme/jquery-table@ng16 @angular/material@18 @angular/cdk@18`.
+
 ---
 
 ## Utilisation rapide

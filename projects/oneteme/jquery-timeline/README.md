@@ -16,14 +16,16 @@ Timeline Angular déclarative basée sur [vis-timeline](https://visjs.github.io/
 npm install @oneteme/jquery-core @oneteme/jquery-organizer @oneteme/jquery-timeline vis-timeline vis-data
 ```
 
+Avec Angular 16 à 20 (versions 0.1.x), en remplaçant `18` par votre majeure Angular : `npm install @oneteme/jquery-timeline@ng16 @angular/material@18 @angular/cdk@18 vis-timeline@7 vis-data@7`.
+
 | Peer dependency | Version |
 | --- | --- |
-| `@angular/common`, `@angular/core` | `>=16.1.0` |
-| `@angular/material`, `@angular/cdk` | `^16.1.0` |
+| `@angular/common`, `@angular/core` | `>=16.1.0 <21.0.0` |
+| `@angular/material`, `@angular/cdk` | `^16.1.0` à `^20.0.0` |
 | `vis-timeline` | `^7.7.3 \|\| ^8.0.0` |
 | `vis-data` | `^7.1.9 \|\| ^8.0.0` |
-| `@oneteme/jquery-core` | `^0.0.42` |
-| `@oneteme/jquery-organizer` | `^0.0.16` |
+| `@oneteme/jquery-core` | `^0.1.0` |
+| `@oneteme/jquery-organizer` | `^0.1.0` |
 
 > `vis-timeline` 7.x s'utilise avec `vis-data` 7.x, `vis-timeline` 8.x avec `vis-data` 8.x (exigence de vis-timeline 8).
 > Les tests et le build tournent sur `vis-timeline` 7.7.4. La version 8.x avait été validée (8.5.6) avant l'ajout de « Empiler » et du squelette de chargement ; elle n'a pas été revérifiée depuis.

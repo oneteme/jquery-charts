@@ -105,11 +105,13 @@ Structure des fichiers et dépendances :
 
 Version minimale requise :
 
+Avec Angular 16 à 20 (versions 0.1.x) : `npm install @oneteme/jquery-organizer@ng16`, avec `@angular/material` et `@angular/cdk` dans la même majeure qu'Angular.
+
 | Dépendance | Version | Rôle |
 |---|---|---|
-| `@angular/core` | >= 16.1.0 | Framework Angular |
-| `@angular/material` | ^16.1.0 | MatMenu, MatIcon (optionnel) |
-| `@oneteme/jquery-core` | ^0.0.32+ | UnitConfig, ScaleConfig, DataProvider |
+| `@angular/core` | >= 16.1.0 < 21 | Framework Angular |
+| `@angular/material` | ^16.1.0 à ^20.0.0 | MatMenu, MatIcon |
+| `@oneteme/jquery-core` | ^0.1.0 | UnitConfig, ScaleConfig, DataProvider |
 
 ---
 

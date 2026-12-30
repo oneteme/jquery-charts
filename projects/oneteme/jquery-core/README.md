@@ -22,7 +22,9 @@ Les contrats transverses couvrent désormais les fonctionnalités utilisées par
 npm install @oneteme/jquery-core
 ```
 
-Le package declare `@angular/core` et `@angular/common` en peer dependencies (`>=16.1.0`) pour rester compatible avec les bibliotheques Angular de la suite.
+Avec Angular 16 à 20 (versions 0.1.x) : `npm install @oneteme/jquery-core@ng16`.
+
+Le package declare `@angular/core` et `@angular/common` en peer dependencies (`>=16.1.0 <21.0.0`).
 
 ## Graphiques
 

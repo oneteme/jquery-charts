@@ -1,6 +1,6 @@
 {
   "name": "@oneteme/jquery-organizer",
-  "version": "0.0.16",
+  "version": "0.1.0",
   "description": "Independent Organizer Button component library - decentralized organizer management for charts, tables",
   "homepage": "https://github.com/oneteme/jquery-charts",
   "bugs": "https://github.com/oneteme/jquery-charts/issues",
@@ -8,12 +8,17 @@
     "type": "git",
     "url": "https://github.com/oneteme/jquery-charts.git"
   },
+  "publishConfig": {
+    "tag": "ng16"
+  },
   "peerDependencies": {
-    "@angular/common": ">=16.1.0",
-    "@angular/core": ">=16.1.0",
-    "@angular/material": "^16.1.0",
-    "@angular/cdk": "^16.1.0",
-    "@oneteme/jquery-core": "^0.0.42"
+    "@angular/common": ">=16.1.0 <21.0.0",
+    "@angular/core": ">=16.1.0 <21.0.0",
+    "@angular/platform-browser": ">=16.1.0 <21.0.0",
+    "@angular/material": "^16.1.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^20.0.0",
+    "@angular/cdk": "^16.1.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^20.0.0",
+    "rxjs": "^7.4.0",
+    "@oneteme/jquery-core": "^0.1.0"
   },
   "dependencies": {
     "tslib": "^2.3.0"

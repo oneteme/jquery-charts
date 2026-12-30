@@ -85,7 +85,15 @@ function setup(options: { data?: Row[]; config?: Partial<TableProvider<Row>>; co
   const sortBy = (id: string, times = 1) => { for (let i = 0; i < times; i++) table().sort!.sort({ id, start: 'asc', disableClear: false }); };
   const groupLabels = () => Array.from(root().querySelectorAll('.group-header-row .group-key-label')).map(e => (e.textContent ?? '').trim());
   const columnKeys = () => table().renderedColumns.slice();
-  return { fixture, host, table, root, settle, cells, count, search, sortBy, groupLabels, columnKeys };
+  // Les largeurs en % dépendent d'un ResizeObserver, qui ne se déclenche qu'à la frame suivante.
+  const settleMeasured = async () => {
+    await settle();
+    for (let i = 0; i < 50 && table()['_tableViewportWidth'] === null; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      await settle();
+    }
+  };
+  return { fixture, host, table, root, settle, settleMeasured, cells, count, search, sortBy, groupLabels, columnKeys };
 }
 
 describe('TableComponent', () => {
@@ -1122,7 +1130,7 @@ describe('TableComponent', () => {
           { key: 'team', header: 'Équipe', width: '70%' },
         ],
       });
-      await t.settle();
+      await t.settleMeasured();
       const viewport = (t.root().querySelector('.table-body-scroll') as HTMLElement).clientWidth;
       expect(t.table().getColumnWidth('name')).toBe('100000px');
       expect(t.table().getColumnWidth('team')).toBe(`${Math.max(0, viewport - 100000)}px`);
@@ -1148,7 +1156,7 @@ describe('TableComponent', () => {
           { key: 'status', header: 'Statut', width: '100px' },
         ],
       });
-      await t.settle();
+      await t.settleMeasured();
       const viewport = (t.root().querySelector('.table-body-scroll') as HTMLElement).clientWidth;
       expect(t.table().getColumnWidth('name')).toBe('900px');
       expect(t.table().getColumnWidth('team')).toBe(`${Math.max(0, viewport - 100 - 900)}px`);

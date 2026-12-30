@@ -39,6 +39,10 @@ If you prefer manual installation using npm:
 npm install @oneteme/jquery-apexcharts
 ```
 
+On Angular 16 to 20 (0.1.x versions), use the `ng16` tag: `npm install @oneteme/jquery-apexcharts@ng16`.
+
+The published typings default-import `apexcharts`: if your `tsconfig.json` enables neither `esModuleInterop` nor `allowSyntheticDefaultImports` (the Angular 16 default), add `"allowSyntheticDefaultImports": true` to its `compilerOptions`, otherwise the build fails with `TS1259`.
+
 **Note:** With `npm install`, you must manually add the styles to your project.
 
 Then add the styles manually to your `angular.json`:
