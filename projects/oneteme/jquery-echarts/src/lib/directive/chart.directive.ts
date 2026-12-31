@@ -25,6 +25,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
   private _initialized = false;
   private _isDestroyed = false;
   private _isSyncing = false;
+  private _syncReady = false;
   private _showingNoData = false;
   private readonly _groupSyncSource = Symbol('jquery-echarts');
   private _groupSyncUnregister: (() => void) | null = null;
@@ -102,6 +103,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
 
   ngOnDestroy(): void {
     this._isDestroyed = true;
+    this._syncReady = false;
     if (this._group) {
       const set = ChartDirective._groupRegistry.get(this._group);
       if (set) {
@@ -149,7 +151,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
         // Synchronisation via valeur axe X → conversion pixel/valeur pour aligner les tooltips
         // même si les graphiques ont des marges différentes (labels Y-axis de largeur variable)
         this._chartInstance.getZr().on('mousemove', (e: any) => {
-          if (this._isSyncing) return;
+          if (this._isSyncing || !this._syncReady || !this._chartInstance) return;
           const peers = ChartDirective._groupRegistry.get(this._group!);
           if (!peers) return;
           // Convertir le pixel X source en valeur sur l'axe X (timestamp, index, etc.)
@@ -157,20 +159,24 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
           if (xValue === null || xValue === undefined) return;
           this._publishTooltip(xValue);
           peers?.forEach(peer => {
-            if (peer !== this && peer._chartInstance) {
+            if (peer !== this && peer._syncReady && peer._chartInstance) {
               // Convertir la valeur axe X en pixel sur le graphique pair (tient compte de ses propres marges)
               const peerPixelX = (peer._chartInstance as any).convertToPixel({ xAxisIndex: 0 }, xValue);
               if (peerPixelX === null || peerPixelX === undefined) return;
               peer._isSyncing = true;
-              peer._chartInstance.dispatchAction({ type: 'showTip', x: peerPixelX, y: e.offsetY });
-              peer._isSyncing = false;
+              try {
+                peer._chartInstance.dispatchAction({ type: 'showTip', x: peerPixelX, y: e.offsetY });
+              } finally {
+                peer._isSyncing = false;
+              }
             }
           });
         });
         this._chartInstance.getZr().on('mouseout', () => {
+          if (!this._syncReady) return;
           const peers = ChartDirective._groupRegistry.get(this._group!);
           peers?.forEach(peer => {
-            if (peer !== this && peer._chartInstance) {
+            if (peer !== this && peer._syncReady && peer._chartInstance) {
               peer._chartInstance.dispatchAction({ type: 'hideTip' });
             }
           });
@@ -196,7 +202,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
   }
 
   private _publishTooltip(xValue: unknown): void {
-    if (!this._group || !this._syncs('tooltip') || this._isSyncing) return;
+    if (!this._syncReady || !this._group || !this._syncs('tooltip') || this._isSyncing) return;
     publishChartGroupSync({
       group: this._group,
       action: 'tooltip',
@@ -206,7 +212,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
   }
 
   private _publishDataZoom(params: any): void {
-    if (!this._group || !this._syncs('datazoom') || this._isSyncing) return;
+    if (!this._syncReady || !this._group || !this._syncs('datazoom') || this._isSyncing) return;
     const source = params?.batch?.[0] ?? params ?? {};
     publishChartGroupSync({
       group: this._group,
@@ -224,7 +230,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
   }
 
   private _applySharedGroupSync(event: ChartGroupSyncEvent): void {
-    if (!this._chartInstance || !this._syncs(event.action)) return;
+    if (!this._syncReady || !this._chartInstance || !this._syncs(event.action)) return;
 
     this._isSyncing = true;
     try {
@@ -278,7 +284,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
   }
 
   private _syncDataZoom(params: any): void {
-    if (this._isSyncing || !this._group) return;
+    if (this._isSyncing || !this._syncReady || !this._group) return;
     const peers = ChartDirective._groupRegistry.get(this._group);
     if (!peers) return;
     const source = params?.batch?.[0] ?? params ?? {};
@@ -288,10 +294,13 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
     if (source.start      !== undefined) action.start      = source.start;
     if (source.end        !== undefined) action.end        = source.end;
     peers.forEach(peer => {
-      if (peer !== this && peer._chartInstance) {
+      if (peer !== this && peer._syncReady && peer._chartInstance) {
         peer._isSyncing = true;
-        peer._chartInstance.dispatchAction(action);
-        peer._isSyncing = false;
+        try {
+          peer._chartInstance.dispatchAction(action);
+        } finally {
+          peer._isSyncing = false;
+        }
       }
     });
   }
@@ -331,6 +340,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
 
     this._chartInstance.hideLoading();
 
+    this._syncReady = false;
     try {
       const option = this._buildFullOption();
       if (!(option as any).graphic) {
@@ -344,6 +354,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
       } else {
         this._chartInstance.setOption(option, { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis', 'polar', 'angleAxis', 'radiusAxis', 'legend', 'graphic'], lazyUpdate: false });
       }
+      this._syncReady = true;
       this._showingNoData = false;
     } catch (e) {
       console.error('[jquery-echarts] Erreur lors de la construction ou du rendu :', e);
@@ -418,6 +429,7 @@ export class ChartDirective<X extends XaxisType, Y extends YaxisType>
 
   private _showNoData(): void {
     if (!this._chartInstance) return;
+    this._syncReady = false;
     this._chartInstance.hideLoading();
     this._chartInstance.setOption(
       { graphic: buildNoDataGraphic(this.noDataLabel), series: [] },
