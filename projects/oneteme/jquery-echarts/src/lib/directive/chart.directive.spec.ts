@@ -1,5 +1,6 @@
 import { Component, ViewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { publishChartGroupSync } from '@oneteme/jquery-core';
 
 import { ChartDirective } from './chart.directive';
 
@@ -200,6 +201,97 @@ describe('ChartDirective', () => {
         dataZoomIndex: 0,
         start: 10,
         end: 50,
+      }));
+    });
+  });
+
+  describe('synchronisation pendant le chargement', () => {
+    it('ignore le survol sans modèle puis synchronise après le rendu', async () => {
+      const a = await mount({ group: 'g-loading', isLoading: true });
+      const b = await mount({ group: 'g-loading', isLoading: true });
+      const fromPixel = spyOn(a.chart, 'convertFromPixel').and.returnValue('A');
+      const toPixel = spyOn(b.chart, 'convertToPixel').and.returnValue(100);
+      const dispatch = spyOn(b.chart, 'dispatchAction').and.callThrough();
+      const move = () => a.chart.getZr().trigger('mousemove', { offsetX: 100, offsetY: 100 });
+
+      expect(move).not.toThrow();
+      expect(fromPixel).not.toHaveBeenCalled();
+
+      a.host.isLoading = false;
+      a.fixture.detectChanges();
+      await settle();
+      expect(move).not.toThrow();
+      expect(fromPixel).toHaveBeenCalled();
+      expect(toPixel).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+
+      b.host.isLoading = false;
+      b.fixture.detectChanges();
+      await settle();
+      dispatch.calls.reset();
+      move();
+      expect(toPixel).toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledWith(jasmine.objectContaining({ type: 'showTip' }));
+
+      b.host.data = [];
+      b.fixture.detectChanges();
+      await settle();
+      toPixel.calls.reset();
+      dispatch.calls.reset();
+      move();
+      expect(toPixel).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('ignore les événements du bus partagé avant le premier rendu', async () => {
+      const b = await mount({ group: 'g-shared-loading', isLoading: true });
+      const toPixel = spyOn(b.chart, 'convertToPixel').and.returnValue(100);
+      const dispatch = spyOn(b.chart, 'dispatchAction').and.callThrough();
+      const publish = (action: 'tooltip' | 'datazoom') => publishChartGroupSync({
+        group: 'g-shared-loading',
+        source: Symbol('external'),
+        action,
+        payload: { xValue: 'A', start: 10, end: 50 },
+      });
+
+      publish('tooltip');
+      publish('datazoom');
+      expect(toPixel).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+
+      b.host.isLoading = false;
+      b.fixture.detectChanges();
+      await settle();
+      dispatch.calls.reset();
+      publish('tooltip');
+      publish('datazoom');
+      expect(toPixel).toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledWith(jasmine.objectContaining({ type: 'showTip' }));
+      expect(dispatch).toHaveBeenCalledWith(jasmine.objectContaining({ type: 'dataZoom' }));
+    });
+
+    it('ignore le zoom tant que la source ou le graphique cible ne sont pas prêts', async () => {
+      const a = await mount({ group: 'g-zoom-loading', isLoading: true });
+      const b = await mount({ group: 'g-zoom-loading', isLoading: true });
+      const dispatch = spyOn(b.chart, 'dispatchAction').and.callThrough();
+      const zoom = () => a.chart.trigger('datazoom', { start: 10, end: 50 });
+
+      zoom();
+      expect(dispatch).not.toHaveBeenCalled();
+
+      a.host.isLoading = false;
+      a.fixture.detectChanges();
+      await settle();
+      zoom();
+      expect(dispatch).not.toHaveBeenCalled();
+
+      b.host.isLoading = false;
+      b.fixture.detectChanges();
+      await settle();
+      dispatch.calls.reset();
+      zoom();
+      expect(dispatch).toHaveBeenCalledWith(jasmine.objectContaining({
+        type: 'dataZoom', start: 10, end: 50,
       }));
     });
   });
